@@ -10,7 +10,7 @@ import httpx
 
 from app.cache import SQLiteFlightCache
 from app.config import Settings
-from app.fixtures import get_mock_flights
+from app.fixtures import city_name_for_airport, get_mock_flights
 from app.schemas import FlightLeg, FlightOption
 
 SERPAPI_ENDPOINT = "https://serpapi.com/search.json"
@@ -31,7 +31,7 @@ def redact_secrets(text: str) -> str:
     return _SECRET_PARAM_RE.sub(r"\1REDACTED", text)
 
 
-def _compute_return_date(outbound_date: str, return_date: str | None) -> str:
+def compute_return_date(outbound_date: str, return_date: str | None) -> str:
     """Ensure round-trip requests always have a valid ISO return_date after outbound_date."""
     if return_date and return_date.strip():
         return return_date.strip()
@@ -50,7 +50,40 @@ class FlightClient:
         self.cache = cache or SQLiteFlightCache(
             db_path=settings.sqlite_cache_path,
             ttl_hours=settings.cache_ttl_hours,
+            itinerary_ttl_hours=settings.itinerary_cache_ttl_hours,
         )
+
+    def count_uncached_lookups(
+        self,
+        queries: list[tuple[str, str, str]],
+        *,
+        trip_type: str = "round_trip",
+        return_date: str | None = None,
+        cabin: str = "economy",
+    ) -> int:
+        """Count how many (origin, dest, date) queries are NOT currently in the 24h cache."""
+        if self.settings.mock_mode:
+            return 0
+        uncached = 0
+        seen: set[tuple[str, str, str]] = set()
+        for origin, dest, flight_date in queries:
+            q = (origin.upper().strip(), dest.upper().strip(), flight_date.strip())
+            if q in seen:
+                continue
+            seen.add(q)
+            eff_return = (
+                compute_return_date(q[2], return_date) if trip_type == "round_trip" else None
+            )
+            if not self.cache.has_valid(
+                q[0],
+                q[1],
+                q[2],
+                return_date=eff_return,
+                trip_type=trip_type,
+                cabin=cabin,
+            ):
+                uncached += 1
+        return uncached
 
     def search_flights(
         self,
@@ -58,22 +91,18 @@ class FlightClient:
         dest: str,
         flight_date: str,
         *,
-        trip_type: str = "one_way",
+        trip_type: str = "round_trip",
         return_date: str | None = None,
         cabin: str = "economy",
         allow_network: bool = True,
+        force_mock: bool = False,
     ) -> tuple[list[FlightOption], str, str | None]:
-        """Return (flights, trace_event, error_message_or_none).
-
-        ``allow_network=False`` means the per-turn SerpApi budget is exhausted: cache hits are
-        still served (they are free), but no new lookup is made. Mock Mode simulates the same
-        budget so offline behavior mirrors live behavior.
-        """
+        """Return (flights, trace_event, error_message_or_none)."""
         o = origin.upper().strip()
         d = dest.upper().strip()
         date_str = flight_date.strip()
         effective_return = (
-            _compute_return_date(date_str, return_date) if trip_type == "round_trip" else None
+            compute_return_date(date_str, return_date) if trip_type == "round_trip" else None
         )
         route_tag = (
             f"{o}-{d}-{date_str}..{effective_return}"
@@ -81,7 +110,7 @@ class FlightClient:
             else f"{o}-{d}-{date_str}"
         )
 
-        if self.settings.mock_mode:
+        if self.settings.mock_mode or force_mock:
             if not allow_network:
                 return [], f"budget_skipped:{route_tag}", None
             flights = get_mock_flights(
@@ -104,7 +133,7 @@ class FlightClient:
             cabin=cabin,
         )
         if cached is not None:
-            flights = [FlightOption.model_validate(item) for item in cached]
+            flights = [self._coerce_cached_option(item) for item in cached]
             return flights, f"cache_hit:{route_tag}", None
 
         if not allow_network:
@@ -168,6 +197,16 @@ class FlightClient:
             cabin=cabin,
         )
         return flights, f"serpapi_fetch:{route_tag}", None
+
+    @staticmethod
+    def _coerce_cached_option(item: dict[str, Any]) -> FlightOption:
+        """Coerce current or legacy cached rows (effective_destination -> destination)."""
+        data = dict(item)
+        if "destination" not in data and "effective_destination" in data:
+            data["destination"] = data["effective_destination"]
+        if not data.get("destination_city") and data.get("destination"):
+            data["destination_city"] = city_name_for_airport(str(data["destination"]))
+        return FlightOption.model_validate(data)
 
     @staticmethod
     def _extract_http_error_detail(response: httpx.Response) -> str:
@@ -236,14 +275,13 @@ class FlightClient:
                 FlightOption(
                     id=f"serp-{origin}-{dest}-{flight_date}-{idx}",
                     origin=origin,
-                    effective_destination=dest,
-                    ticketed_destination=dest,
+                    destination=dest,
+                    destination_city=city_name_for_airport(dest),
                     date=flight_date,
                     return_date=return_date,
                     price_usd=float(price),
                     airline=primary_airline,
                     total_duration_minutes=total_duration,
-                    ridden_duration_minutes=total_duration,
                     stops=max(len(legs) - 1, 0),
                     max_layover_minutes=max_layover,
                     cabin=cabin,

@@ -1,12 +1,13 @@
-"""Deterministic pytest suite for state updates, clarification, hidden-city math, cache, and API."""
+"""Deterministic pytest suite for Price-First Flight Discovery & Instant Trip Planner."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
@@ -16,256 +17,18 @@ import app.llm as llm_module
 from app.cache import SQLiteFlightCache
 from app.config import Settings
 from app.flights_client import FlightClient, redact_secrets
-from app.hidden_city import expand_date_window, get_spokes_for_hub, sanitize_intent_patch
+from app.links import build_booking_links
 from app.main import create_app
-from app.schemas import DebugTrace, IntentPatch, SearchState
-
-
-class TestMultiTurnRefinements:
-    """Verify multi-turn natural-language constraint extraction and deterministic state merges."""
-
-    def test_europe_refinement_skip_france_try_portugal_and_layover_cap(
-        self, api_client: TestClient
-    ) -> None:
-        session_id = "test-europe-flow"
-
-        # Turn 1: Initial broad Europe search
-        r1 = api_client.post(
-            "/chat",
-            json={
-                "session_id": session_id,
-                "message": "Best trips from BOS to Europe end of March",
-            },
-        )
-        assert r1.status_code == 200
-        d1 = r1.json()
-        assert d1["needs_clarification"] is False
-        assert d1["search_state"]["origin"] == "BOS"
-        assert d1["search_state"]["destination_region"] == "Europe"
-        assert set(d1["search_state"]["destinations"]) >= {"CDG", "LIS", "OPO", "MAD", "LHR"}
-        assert d1["search_state"]["candidate_dates"]
-        assert d1["search_state"]["candidate_dates"][0].endswith("-03-28")
-        assert len(d1["flights"]) > 0
-        assert d1["debug_trace"]["mode"] == "mock"
-        assert len(d1["debug_trace"]["assumed_defaults"]) > 0
-
-        # Turn 2: "skip France, try Portugal instead"
-        r2 = api_client.post(
-            "/chat",
-            json={
-                "session_id": session_id,
-                "message": "skip France, try Portugal instead",
-            },
-        )
-        assert r2.status_code == 200
-        d2 = r2.json()
-        assert d2["needs_clarification"] is False
-        assert d2["search_state"]["origin"] == "BOS"
-        assert "France" in d2["search_state"]["excluded_countries"]
-        assert "CDG" in d2["search_state"]["excluded_airports"]
-        assert d2["search_state"]["destinations"] == ["LIS", "OPO"]
-        assert d2["search_state"]["candidate_dates"] == d1["search_state"]["candidate_dates"]
-        # Zero France flights remain
-        assert all(f["effective_destination"] != "CDG" for f in d2["flights"])
-        assert all(f["effective_destination"] in {"LIS", "OPO"} for f in d2["flights"])
-
-        # Turn 3: "no layovers over 4 hours"
-        r3 = api_client.post(
-            "/chat",
-            json={
-                "session_id": session_id,
-                "message": "no layovers over 4 hours",
-            },
-        )
-        assert r3.status_code == 200
-        d3 = r3.json()
-        assert d3["needs_clarification"] is False
-        assert d3["search_state"]["origin"] == "BOS"
-        assert d3["search_state"]["destinations"] == ["LIS", "OPO"]
-        assert d3["search_state"]["max_layover_hours"] == 4.0
-        # Every returned flight respects <= 240 min layover on ridden segments
-        assert len(d3["flights"]) >= 2
-        assert all(f["max_layover_minutes"] <= 240 for f in d3["flights"])
-        # Confirm long-layover itineraries (PDL 315m & FRA 290m) were filtered deterministically
-        assert d3["debug_trace"]["filter_reasons"].get("layover_too_long", 0) >= 2
-
-
-class TestClarificationBehavior:
-    """Verify <=1 clarifying question when blocked and zero questions when defaults suffice."""
-
-    def test_asks_clarifying_question_when_origin_missing_then_resolves(
-        self, api_client: TestClient
-    ) -> None:
-        session_id = "test-missing-origin"
-
-        # Turn 1: Missing origin -> must ask 1 clarifying question and skip flight API calls
-        r1 = api_client.post(
-            "/chat",
-            json={
-                "session_id": session_id,
-                "message": "Best trips to Portugal end of March",
-            },
-        )
-        assert r1.status_code == 200
-        d1 = r1.json()
-        assert d1["needs_clarification"] is True
-        assert d1["flights"] == []
-        assert d1["debug_trace"]["tools_called"] == []
-        assert "departing from" in d1["answer"].lower() or "airport" in d1["answer"].lower()
-        assert d1["search_state"]["destinations"] == ["LIS", "OPO"]
-
-        # Turn 2: User supplies origin -> immediately runs search with preserved state
-        r2 = api_client.post(
-            "/chat",
-            json={"session_id": session_id, "message": "Boston"},
-        )
-        assert r2.status_code == 200
-        d2 = r2.json()
-        assert d2["needs_clarification"] is False
-        assert d2["search_state"]["origin"] == "BOS"
-        assert d2["search_state"]["destinations"] == ["LIS", "OPO"]
-        assert len(d2["flights"]) > 0
-        assert len(d2["debug_trace"]["tools_called"]) > 0
-
-    def test_assumes_defaults_when_origin_and_destination_are_given(
-        self, api_client: TestClient
-    ) -> None:
-        r = api_client.post(
-            "/chat",
-            json={"message": "Find flights from BOS to Lisbon"},
-        )
-        assert r.status_code == 200
-        data = r.json()
-        assert data["needs_clarification"] is False
-        assert data["search_state"]["origin"] == "BOS"
-        assert data["search_state"]["destinations"] == ["LIS"]
-        assert len(data["search_state"]["candidate_dates"]) == 1
-        assert len(data["search_state"]["assumed_defaults"]) >= 3
-        assert "assumed defaults" in data["answer"].lower()
-        assert len(data["flights"]) > 0
-
-
-class TestHiddenCityRanker:
-    """Verify hidden-city detection, exact savings math, spoke quota cap, and risk warnings."""
-
-    def test_bos_to_cun_via_mex_detected_ranked_first_with_risk_warnings(
-        self, api_client: TestClient
-    ) -> None:
-        r = api_client.post(
-            "/chat",
-            json={"message": "Find cheap flights from BOS to Mexico City end of March"},
-        )
-        assert r.status_code == 200
-        data = r.json()
-        assert data["needs_clarification"] is False
-        flights = data["flights"]
-        assert len(flights) >= 3
-
-        # Top-ranked result must be the $218 BOS -> MEX -> CUN hidden-city fare
-        top = flights[0]
-        assert top["is_hidden_city"] is True
-        assert top["origin"] == "BOS"
-        assert top["effective_destination"] == "MEX"
-        assert top["ticketed_destination"] == "CUN"
-        assert top["price_usd"] == 218.0
-        # Ridden leg BOS -> MEX is nonstop (0 ridden stops, 0 ridden layover)
-        assert top["stops"] == 0
-        assert top["max_layover_minutes"] == 0
-
-        hc = top["hidden_city"]
-        assert hc is not None
-        assert hc["target_hub"] == "MEX"
-        assert hc["ticketed_final_destination"] == "CUN"
-        # Cheapest standard BOS -> MEX is United $342 -> exact savings = $124 (36.3%)
-        assert hc["baseline_price_usd"] == 342.0
-        assert hc["savings_usd"] == 124.0
-        assert hc["savings_pct"] == 36.3
-
-        # Mandatory risk warnings attached in both structured metadata and answer prose
-        warnings_blob = " ".join(hc["risk_warnings"]).lower()
-        assert "carry-on" in warnings_blob
-        assert "one-way" in warnings_blob
-        assert "contract" in warnings_blob or "policy" in warnings_blob
-
-        answer_lower = data["answer"].lower()
-        assert "carry-on" in answer_lower
-        assert "one-way" in answer_lower
-        assert "$218" in data["answer"]
-        assert "$124" in data["answer"]
-
-        # Expensive spokes (GDL $389, MTY $378, SJD $412) must NOT be flagged as hidden-city deals
-        hc_deals = [f for f in flights if f["is_hidden_city"]]
-        assert len(hc_deals) == 1
-        assert data["debug_trace"]["hidden_city_deals_found"] == 1
-
-    def test_spoke_lookup_respects_quota_cap(self) -> None:
-        spokes = get_spokes_for_hub("MEX", max_spokes=3)
-        assert len(spokes) == 3
-        assert "CUN" in spokes
-
-
-class TestCacheAndAPI:
-    """Verify SQLite 24-hour TTL cache behavior and FastAPI endpoints."""
-
-    def test_sqlite_cache_hit_and_ttl_expiry(self, tmp_path: Path) -> None:
-        cache = SQLiteFlightCache(db_path=tmp_path / "cache.db", ttl_hours=24)
-        sample = [{"id": "f1", "price_usd": 250.0}]
-
-        # Miss before write
-        assert cache.get("bos", "mex", "2026-03-28", now=1000.0) is None
-
-        # Hit within 24h (case-insensitive normalization)
-        cache.set("bos", "mex", "2026-03-28", sample, now=1000.0)
-        assert cache.get("BOS", "MEX", "2026-03-28", now=1000.0 + 3600.0) == sample
-
-        # Expired after 24h
-        assert cache.get("BOS", "MEX", "2026-03-28", now=1000.0 + 24 * 3600 + 1) is None
-
-    def test_flight_client_live_mode_serves_from_sqlite_cache(self, tmp_path: Path) -> None:
-        cache = SQLiteFlightCache(db_path=tmp_path / "live_cache.db", ttl_hours=24)
-        cached_flight = {
-            "id": "cached-1",
-            "origin": "BOS",
-            "effective_destination": "MEX",
-            "ticketed_destination": "MEX",
-            "date": "2026-03-28",
-            "price_usd": 310.0,
-            "airline": "Aeroméxico",
-            "total_duration_minutes": 340,
-            "ridden_duration_minutes": 340,
-            "stops": 0,
-            "max_layover_minutes": 0,
-            "legs": [],
-        }
-        cache.set("BOS", "MEX", "2026-03-28", [cached_flight])
-
-        settings = Settings(
-            mock_mode=False,
-            serpapi_api_key="",
-            sqlite_cache_path=str(tmp_path / "live_cache.db"),
-        )
-        client = FlightClient(settings=settings, cache=cache)
-        flights, event, err = client.search_flights("BOS", "MEX", "2026-03-28")
-
-        assert err is None
-        assert event == "cache_hit:BOS-MEX-2026-03-28"
-        assert len(flights) == 1
-        assert flights[0].price_usd == 310.0
-
-    def test_health_ui_and_session_reset(self, api_client: TestClient) -> None:
-        health = api_client.get("/health")
-        assert health.status_code == 200
-        assert health.json()["status"] == "ok"
-        assert health.json()["mock_mode"] is True
-
-        index = api_client.get("/")
-        assert index.status_code == 200
-        assert "Flight Deal Agent" in index.text
-        assert "Agent Trace" in index.text
-
-        reset = api_client.delete("/sessions/nonexistent")
-        assert reset.status_code == 200
-        assert reset.json()["cleared"] is False
+from app.ranking import expand_date_window, sanitize_intent_patch
+from app.schemas import (
+    DayPlan,
+    DebugTrace,
+    IntentPatch,
+    ItineraryPlan,
+    NeighborhoodRecommendation,
+    SearchState,
+    TrainDayTrip,
+)
 
 
 @dataclass
@@ -277,9 +40,9 @@ class _ScriptedStructuredRunner:
     def __init__(self, parent: _ScriptedLLM) -> None:
         self._parent = parent
 
-    def invoke(self, messages: list[Any]) -> IntentPatch:
+    def invoke(self, messages: list[Any]) -> Any:
         self._parent.structured_calls.append(messages)
-        item = self._parent.patches.pop(0)
+        item = self._parent.structured_outputs.pop(0)
         if isinstance(item, Exception):
             raise item
         return item
@@ -290,10 +53,10 @@ class _ScriptedLLM:
 
     def __init__(
         self,
-        patches: list[IntentPatch | Exception] | None = None,
+        structured_outputs: list[Any] | None = None,
         replies: list[str | Exception] | None = None,
     ) -> None:
-        self.patches: list[IntentPatch | Exception] = list(patches or [])
+        self.structured_outputs: list[Any] = list(structured_outputs or [])
         self.replies: list[str | Exception] = list(replies or [])
         self.structured_calls: list[list[Any]] = []
         self.text_calls: list[list[Any]] = []
@@ -311,415 +74,639 @@ class _ScriptedLLM:
         return _FakeAIMessage(content=item)
 
 
-class TestLLMFirstArchitecture:
-    """Verify LLM-only live parsing, honest error handling, safety checks, and quota caps."""
+def _mock_serpapi_payload(origin: str, dest: str, price: float = 599.0) -> dict[str, Any]:
+    return {
+        "best_flights": [
+            {
+                "price": price,
+                "total_duration": 420,
+                "flights": [
+                    {
+                        "departure_airport": {"id": origin, "time": "2027-03-26 19:00"},
+                        "arrival_airport": {"id": dest, "time": "2027-03-27 07:00"},
+                        "duration": 420,
+                        "airline": "TAP Air Portugal",
+                        "flight_number": "TP218",
+                    }
+                ],
+            }
+        ]
+    }
 
-    def test_screenshot_conversation_with_scripted_llm(self, mock_settings: Settings) -> None:
-        fake_llm = _ScriptedLLM(
-            patches=[
-                IntentPatch(
-                    destination_region="Europe",
-                    clarifying_question="Which city or airport are you departing from?",
-                ),
-                IntentPatch(
-                    origin="BOS",
-                    add_excluded_airports=["LHR", "CDG"],
-                ),
-            ],
-            replies=[
-                "Best options from BOS to LIS/OPO/MAD. Carry-on only and one-way only for "
-                "hidden-city fares."
-            ],
-        )
-        client = TestClient(create_app(settings=mock_settings, llm=fake_llm))
-        session_id = "screenshot-repro"
 
-        # Turn 1: asks for origin and stores pending_clarification in SearchState
-        r1 = client.post(
+class TestMultiTurnFlightDiscovery:
+    """Verify multi-turn refinements, Friday-to-Friday round-trip default, and 3-city cap."""
+
+    def test_europe_refinement_defaults_to_round_trip_and_caps_at_three_cities(
+        self, api_client: TestClient
+    ) -> None:
+        session_id = "test-europe-flow"
+
+        # Turn 1: Broad Europe search -> capped at 3 cities, defaults to 7-day Fri->Fri round-trip
+        r1 = api_client.post(
             "/chat",
-            json={"session_id": session_id, "message": "I want to go to Europe"},
+            json={
+                "session_id": session_id,
+                "message": "Best trips from BOS to Europe end of March",
+            },
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        state1 = d1["search_state"]
+        assert d1["needs_clarification"] is False
+        assert state1["origin"] == "BOS"
+        assert state1["destination_region"] == "Europe"
+        assert len(state1["destinations"]) == 3
+        assert state1["trip_type"] == "round_trip"
+
+        depart_dt = date.fromisoformat(state1["candidate_dates"][0])
+        return_dt = date.fromisoformat(state1["return_date"])
+        assert depart_dt.weekday() == 4  # Friday
+        assert return_dt.weekday() == 4  # Friday
+        assert (return_dt - depart_dt).days == 7
+        assert len(d1["flights"]) > 0
+        # Confirm hidden-city fields are completely gone
+        assert "is_hidden_city" not in d1["flights"][0]
+        assert "hidden_city" not in d1["flights"][0]
+
+        # Turn 2: "skip France, try Portugal instead"
+        r2 = api_client.post(
+            "/chat",
+            json={
+                "session_id": session_id,
+                "message": "skip France, try Portugal instead",
+            },
+        )
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["search_state"]["origin"] == "BOS"
+        assert "France" in d2["search_state"]["excluded_countries"]
+        assert "CDG" in d2["search_state"]["excluded_airports"]
+        assert d2["search_state"]["destinations"] == ["LIS", "OPO"]
+        assert all(f["destination"] in {"LIS", "OPO"} for f in d2["flights"])
+        assert all(f["destination_city"] in {"Lisbon", "Porto"} for f in d2["flights"])
+
+        # Turn 3: "no layovers over 4 hours"
+        r3 = api_client.post(
+            "/chat",
+            json={
+                "session_id": session_id,
+                "message": "no layovers over 4 hours",
+            },
+        )
+        assert r3.status_code == 200
+        d3 = r3.json()
+        assert d3["search_state"]["max_layover_hours"] == 4.0
+        assert len(d3["flights"]) >= 2
+        assert all(f["max_layover_minutes"] <= 240 for f in d3["flights"])
+        assert d3["debug_trace"]["filter_reasons"].get("layover_too_long", 0) >= 2
+
+    def test_one_way_override_and_sqlite_session_persistence(
+        self, mock_settings: Settings
+    ) -> None:
+        session_id = "persist-session"
+        client1 = TestClient(create_app(settings=mock_settings))
+        r1 = client1.post(
+            "/chat",
+            json={"session_id": session_id, "message": "One-way flights from BOS to Lisbon"},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["search_state"]["trip_type"] == "one_way"
+        assert r1.json()["search_state"]["return_date"] is None
+
+        # Simulate server restart by constructing a brand-new FastAPI app on the same SQLite DB
+        client2 = TestClient(create_app(settings=mock_settings))
+        r2 = client2.post(
+            "/chat",
+            json={"session_id": session_id, "message": "nonstop only"},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["search_state"]["origin"] == "BOS"
+        assert r2.json()["search_state"]["destinations"] == ["LIS"]
+        assert r2.json()["search_state"]["max_stops"] == 0
+        assert all(f["stops"] == 0 for f in r2.json()["flights"])
+
+
+class TestClarificationAndLLMArchitecture:
+    """Verify <=1 clarifying question, LLM-only live parsing, validation, and error safety."""
+
+    def test_missing_origin_clarifies_once_then_resolves(self, api_client: TestClient) -> None:
+        sid = "clarify-origin"
+        r1 = api_client.post(
+            "/chat", json={"session_id": sid, "message": "Trips to Portugal end of March"}
         )
         assert r1.status_code == 200
         d1 = r1.json()
         assert d1["needs_clarification"] is True
-        assert d1["debug_trace"]["llm_mode"] == "openrouter"
-        assert d1["search_state"]["pending_clarification"] == (
-            "Which city or airport are you departing from?"
-        )
+        assert d1["flights"] == []
+        assert d1["debug_trace"]["tools_called"] == []
 
-        # Turn 2: informal message with typos; LLM receives pending_clarification
-        r2 = client.post(
-            "/chat",
-            json={
-                "session_id": session_id,
-                "message": (
-                    "I am flight from Boston and I want to go to a big ciry which is not "
-                    "super expensive as London or Paris"
-                ),
-            },
-        )
+        r2 = api_client.post("/chat", json={"session_id": sid, "message": "Boston"})
         assert r2.status_code == 200
         d2 = r2.json()
         assert d2["needs_clarification"] is False
         assert d2["search_state"]["origin"] == "BOS"
-        assert d2["search_state"]["destination_region"] == "Europe"
-        assert d2["search_state"]["destinations"] == ["LIS", "OPO", "MAD"]
-        assert set(d2["search_state"]["excluded_airports"]) >= {"LHR", "CDG"}
-        assert d2["search_state"]["pending_clarification"] is None
         assert len(d2["flights"]) > 0
-        assert all(f["effective_destination"] not in {"LHR", "CDG"} for f in d2["flights"])
 
-        # Confirm the LLM was given the previous clarifying question on turn 2
-        turn2_payload = json.loads(fake_llm.structured_calls[1][1].content)
-        assert turn2_payload["pending_clarification"] == (
-            "Which city or airport are you departing from?"
-        )
-
-    def test_llm_404_never_silently_falls_back_to_regex(self, tmp_path: Path) -> None:
-        settings = Settings(
-            mock_mode=False,
-            openrouter_api_key="sk-or-test",
-            serpapi_api_key="",
-            sqlite_cache_path=str(tmp_path / "cache.db"),
-        )
-        fake_llm = _ScriptedLLM(
-            patches=[
-                IntentPatch(destination_region="Europe"),
-                RuntimeError("Error code: 404 - model no longer available"),
-            ]
-        )
-        client = TestClient(create_app(settings=settings, llm=fake_llm))
-        session_id = "err-session"
-
-        # Turn 1 establishes Europe state (asks for origin)
-        r1 = client.post(
-            "/chat",
-            json={"session_id": session_id, "message": "I want to go to Europe"},
-        )
-        assert r1.status_code == 200
-        saved_state = r1.json()["search_state"]
-
-        # Turn 2: LLM fails with 404 -> honest error, zero regex guessing, state preserved
-        r2 = client.post(
-            "/chat",
-            json={"session_id": session_id, "message": "from Boston skip Paris"},
-        )
-        assert r2.status_code == 200
-        d2 = r2.json()
-        assert d2["debug_trace"]["llm_mode"] == "unavailable"
-        assert d2["debug_trace"]["tools_called"] == []
-        assert d2["flights"] == []
-        assert any("404" in err for err in d2["debug_trace"]["errors"])
-        assert "couldn't reach the language model" in d2["answer"].lower()
-        assert d2["search_state"] == saved_state
-
-    def test_live_mode_without_api_key_refuses_to_guess(self, tmp_path: Path) -> None:
-        settings = Settings(
-            mock_mode=False,
-            openrouter_api_key="",
-            serpapi_api_key="",
-            sqlite_cache_path=str(tmp_path / "cache.db"),
-        )
-        client = TestClient(create_app(settings=settings))
-        r = client.post("/chat", json={"message": "Flights from BOS to Europe"})
-        assert r.status_code == 200
-        data = r.json()
-        assert data["debug_trace"]["llm_mode"] == "unavailable"
-        assert data["debug_trace"]["tools_called"] == []
-        assert data["flights"] == []
-        assert "OPENROUTER_API_KEY" in data["debug_trace"]["errors"][0]
-
-    def test_invoke_with_fallback_uses_backup_model(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        settings = Settings(
-            mock_mode=True,
-            openrouter_api_key="sk-or-test",
-            openrouter_model="primary/broken-model",
-            openrouter_fallback_models="backup/good-model",
-            sqlite_cache_path=str(tmp_path / "cache.db"),
-        )
-
-        def fake_builder(_cfg: Settings, model: str | None = None) -> _ScriptedLLM:
-            if model == "primary/broken-model":
-                return _ScriptedLLM(patches=[RuntimeError("404 model gone")])
-            return _ScriptedLLM(patches=[IntentPatch(origin="BOS", destinations=["LIS"])])
-
-        monkeypatch.setattr(llm_module, "build_openrouter_llm", fake_builder)
-        outcome = llm_module.extract_intent("BOS to Lisbon", SearchState(), settings)
-
-        assert outcome.mode == "openrouter"
-        assert outcome.model == "backup/good-model"
-        assert outcome.patch is not None
-        assert outcome.patch.origin == "BOS"
-        assert len(outcome.errors) == 1
-        assert "primary/broken-model" in outcome.errors[0]
-
-    def test_sanitize_intent_patch_enforces_python_safety_rules(self) -> None:
-        prev = SearchState(origin=None, destinations=["LIS", "OPO"])
-        dirty = IntentPatch(
-            origin="Boston",
-            destinations=["BOS", "CDG", "NOT_AN_AIRPORT", "LIS"],
-            add_excluded_airports=["CDG"],
-            max_layover_hours=-2.0,
-            max_price_usd=0,
-        )
-        clean, notes = sanitize_intent_patch(dirty, prev)
-        assert clean.origin == "BOS"
-        assert clean.destinations == ["LIS"]
-        assert clean.add_excluded_airports == ["CDG"]
-        assert clean.max_layover_hours is None
-        assert clean.max_price_usd is None
-        assert len(notes) >= 4
-
-    def test_per_turn_api_budget_caps_lookups(self, tmp_path: Path) -> None:
-        settings = Settings(
-            mock_mode=True,
-            openrouter_api_key="",
-            sqlite_cache_path=str(tmp_path / "cache.db"),
-            max_hidden_city_spokes=4,
-            max_serpapi_calls_per_turn=6,
-        )
-        client = TestClient(create_app(settings=settings))
-        r = client.post(
-            "/chat",
-            json={"message": "Best trips from BOS to Europe end of March"},
-        )
-        assert r.status_code == 200
-        trace = r.json()["debug_trace"]
-        assert trace["flight_api_calls"] == 6
-        assert trace["flight_api_budget_skipped"] > 0
-        # All 5 standard targets (CDG, LIS, OPO, MAD, LHR) must run before spokes
-        fetched = [t for t in trace["tools_called"] if t.startswith("mock_fetch:")]
-        assert len(fetched) == 6
-        assert all(
-            any(f"BOS-{hub}-" in ev for ev in fetched[:5])
-            for hub in ("CDG", "LIS", "OPO", "MAD", "LHR")
-        )
-        assert any("budget reached" in err.lower() for err in trace["errors"])
-
-    def test_health_check_llm_ping_ok_and_error(self, mock_settings: Settings) -> None:
-        ok_client = TestClient(create_app(settings=mock_settings, llm=_ScriptedLLM(replies=["OK"])))
-        r_ok = ok_client.get("/health?check_llm=true")
-        assert r_ok.status_code == 200
-        assert r_ok.json()["llm_check"]["ok"] is True
-
-        bad_client = TestClient(
-            create_app(
-                settings=mock_settings,
-                llm=_ScriptedLLM(replies=[RuntimeError("404 bad model")]),
-            )
-        )
-        r_bad = bad_client.get("/health?check_llm=true")
-        assert r_bad.status_code == 200
-        assert r_bad.json()["llm_check"]["ok"] is False
-        assert "404" in r_bad.json()["llm_check"]["error"]
-
-
-class TestRoundTripAndErrorSafety:
-    """Verify round-trip return_date handling, hidden-city guard, cache keys, and secret safety."""
-
-    def test_round_trip_computes_return_date_and_skips_hidden_city_spokes(
+    def test_scripted_llm_passes_today_and_pending_clarification(
         self, mock_settings: Settings
     ) -> None:
         fake_llm = _ScriptedLLM(
-            patches=[
+            structured_outputs=[
+                IntentPatch(
+                    destination_region="Europe",
+                    clarifying_question="Which city are you departing from?",
+                ),
                 IntentPatch(
                     origin="BOS",
-                    destination_region="Germany",
-                    trip_type="round_trip",
+                    add_excluded_airports=["LHR", "CDG"],
+                    date_window_text="summer",
+                    departure_date="2027-07-16",
                     trip_length_days=7,
-                    date_window_text="2026-12-27",
-                )
+                ),
             ],
-            replies=["Round-trip Germany options from BOS."],
+            replies=["Here are your summer Europe deals from Boston."],
         )
         client = TestClient(create_app(settings=mock_settings, llm=fake_llm))
-        r = client.post(
+        sid = "scripted-summer"
+
+        r1 = client.post("/chat", json={"session_id": sid, "message": "I want to go to Europe"})
+        assert r1.json()["needs_clarification"] is True
+
+        r2 = client.post(
             "/chat",
-            json={"message": "Give me return flights from Boston to Germany for a week"},
+            json={
+                "session_id": sid,
+                "message": "Boston, summer for a week, skip London or Paris",
+            },
         )
+        d2 = r2.json()
+        assert d2["needs_clarification"] is False
+        assert d2["search_state"]["origin"] == "BOS"
+        assert d2["search_state"]["candidate_dates"] == ["2027-07-16"]
+        assert d2["search_state"]["return_date"] == "2027-07-23"
+        assert set(d2["search_state"]["excluded_airports"]) >= {"LHR", "CDG"}
+        assert len(d2["search_state"]["destinations"]) == 3
+
+        payload2 = json.loads(fake_llm.structured_calls[1][1].content)
+        assert payload2["today"] == date.today().isoformat()
+        assert payload2["pending_clarification"] == "Which city are you departing from?"
+
+    def test_llm_404_in_live_mode_never_falls_back_to_regex(self, tmp_path: Path) -> None:
+        settings = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            serpapi_api_key="",
+            sqlite_cache_path=str(tmp_path / "err.db"),
+        )
+        fake_llm = _ScriptedLLM(
+            structured_outputs=[RuntimeError("Error code: 404 - model unavailable")]
+        )
+        client = TestClient(create_app(settings=settings, llm=fake_llm))
+        r = client.post("/chat", json={"message": "BOS to Lisbon"})
         assert r.status_code == 200
-        data = r.json()
-        state = data["search_state"]
-        assert state["trip_type"] == "round_trip"
-        assert state["destinations"] == ["FRA", "MUC", "BER"]
-        assert state["candidate_dates"] == ["2026-12-27"]
-        expected_return = (date(2026, 12, 27) + timedelta(days=7)).isoformat()
-        assert state["return_date"] == expected_return
+        d = r.json()
+        assert d["debug_trace"]["llm_mode"] == "unavailable"
+        assert d["flights"] == []
+        assert d["debug_trace"]["tools_called"] == []
+        assert "couldn't reach the language model" in d["answer"].lower()
 
-        # Must NOT query hidden-city spokes like ZRH or VIE on round-trip
-        tools = data["debug_trace"]["tools_called"]
-        assert all("ZRH" not in t and "VIE" not in t for t in tools)
-        assert len(tools) == 3
-        assert all(f["is_hidden_city"] is False for f in data["flights"])
-        assert all(f["return_date"] == expected_return for f in data["flights"])
+    def test_sanitize_patch_and_season_date_expansion(self) -> None:
+        ref = date(2026, 12, 16)
+        dirty = IntentPatch(
+            origin="Boston",
+            destinations=["BOS", "CDG", "BAD99", "LIS"],
+            add_excluded_airports=["CDG"],
+            departure_date="2020-01-01",
+            max_layover_hours=-1.0,
+        )
+        clean, notes = sanitize_intent_patch(dirty, SearchState(), reference_date=ref)
+        assert clean.origin == "BOS"
+        assert clean.destinations == ["LIS"]
+        assert clean.departure_date is None
+        assert clean.max_layover_hours is None
+        assert len(notes) >= 4
 
-    def test_serpapi_round_trip_sends_return_date_and_redacts_api_key(
+        summer_iso = expand_date_window("summer", reference_date=ref)[0][0]
+        assert summer_iso.startswith("2027-07-")
+        assert date.fromisoformat(summer_iso).weekday() == 4  # Friday
+
+    def test_serpapi_error_redacts_api_key(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        captured_params: dict[str, Any] = {}
-        secret_key = "SUPER_SECRET_SERPAPI_KEY_999"
+        secret = "SUPER_SECRET_SERPAPI_KEY_999"
 
         def fake_get(self: Any, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
-            assert params is not None
-            captured_params.update(params)
             req = httpx.Request("GET", url, params=params)
-            return httpx.Response(
-                400,
-                json={"error": "Missing required parameter"},
-                request=req,
-            )
+            return httpx.Response(400, json={"error": "Invalid date"}, request=req)
 
         monkeypatch.setattr(httpx.Client, "get", fake_get)
         settings = Settings(
             mock_mode=False,
-            serpapi_api_key=secret_key,
-            sqlite_cache_path=str(tmp_path / "cache.db"),
+            serpapi_api_key=secret,
+            sqlite_cache_path=str(tmp_path / "sec.db"),
         )
         client = FlightClient(settings=settings)
         flights, event, err = client.search_flights(
-            "BOS",
-            "FRA",
-            "2026-12-27",
-            trip_type="round_trip",
-            return_date="2027-01-03",
+            "BOS", "LIS", "2027-03-26", trip_type="round_trip", return_date="2027-04-02"
         )
-
         assert flights == []
-        assert event.startswith("serpapi_error:BOS-FRA-")
-        assert captured_params["type"] == 1
-        assert captured_params["return_date"] == "2027-01-03"
+        assert event.startswith("serpapi_error:")
         assert err is not None
-        assert "SerpApi HTTP 400" in err
-        assert "Missing required parameter" in err
-        assert secret_key not in err
-        assert "REDACTED" in redact_secrets(f"https://serpapi.com/search.json?api_key={secret_key}")
+        assert "Invalid date" in err
+        assert secret not in err
+        assert "REDACTED" in redact_secrets(f"https://serpapi.com/search.json?api_key={secret}")
 
-    def test_sqlite_cache_separates_one_way_round_trip_and_cabin(self, tmp_path: Path) -> None:
-        cache = SQLiteFlightCache(db_path=tmp_path / "sep.db", ttl_hours=24)
-        ow = [{"id": "ow-1", "price_usd": 300.0}]
-        rt = [{"id": "rt-1", "price_usd": 580.0}]
-        biz = [{"id": "biz-1", "price_usd": 1900.0}]
-
-        cache.set("BOS", "FRA", "2026-12-27", ow, trip_type="one_way", cabin="economy")
-        cache.set(
-            "BOS",
-            "FRA",
-            "2026-12-27",
-            rt,
-            trip_type="round_trip",
-            return_date="2027-01-03",
-            cabin="economy",
-        )
-        cache.set("BOS", "FRA", "2026-12-27", biz, trip_type="one_way", cabin="business")
-
-        assert cache.get("BOS", "FRA", "2026-12-27", trip_type="one_way") == ow
-        assert (
-            cache.get(
-                "BOS",
-                "FRA",
-                "2026-12-27",
-                trip_type="round_trip",
-                return_date="2027-01-03",
-            )
-            == rt
-        )
-        assert cache.get("BOS", "FRA", "2026-12-27", trip_type="one_way", cabin="business") == biz
-        assert (
-            cache.get(
-                "BOS",
-                "FRA",
-                "2026-12-27",
-                trip_type="round_trip",
-                return_date="2027-01-10",
-            )
-            is None
-        )
-
-    def test_responder_receives_provider_errors_and_reports_honestly(
-        self, tmp_path: Path
-    ) -> None:
-        settings = Settings(
-            mock_mode=False,
-            openrouter_api_key="sk-or-test",
-            serpapi_api_key="",  # triggers serpapi_error (missing key) cleanly offline
-            sqlite_cache_path=str(tmp_path / "err_cache.db"),
-        )
-        fake_llm = _ScriptedLLM(
-            patches=[IntentPatch(origin="BOS", destinations=["FRA"])],
-            replies=["Flight provider returned an error."],
-        )
-        client = TestClient(create_app(settings=settings, llm=fake_llm))
-        r = client.post("/chat", json={"message": "BOS to Frankfurt"})
-        assert r.status_code == 200
-
-        # Confirm the responder LLM received debug_trace.errors and flights_fetched == 0
-        responder_payload = json.loads(fake_llm.text_calls[0][1].content)
-        assert responder_payload["debug_trace"]["flights_fetched"] == 0
-        assert len(responder_payload["debug_trace"]["errors"]) >= 1
-
-        # And deterministic template_response also reports provider failure honestly
+    def test_template_response_reports_provider_errors_honestly(self) -> None:
         msg = llm_module.template_response(
-            state=SearchState(origin="BOS", destinations=["FRA"]),
+            state=SearchState(origin="BOS", destinations=["LIS"]),
             flights=[],
-            trace=DebugTrace(flights_fetched=0, errors=["SerpApi HTTP 400: Missing return_date"]),
+            trace=DebugTrace(flights_fetched=0, errors=["SerpApi HTTP 400: Invalid date"]),
         )
         assert "flight search failed" in msg.lower()
         assert "SerpApi HTTP 400" in msg
 
-    def test_llm_summer_resolution_and_today_passed_to_prompt(
-        self, mock_settings: Settings
-    ) -> None:
-        fake_llm = _ScriptedLLM(
-            patches=[
-                IntentPatch(
-                    origin="BOS",
-                    destination_region="Europe",
-                    add_excluded_airports=["LHR", "CDG"],
-                    date_window_text="summer",
-                    departure_date="2027-07-15",
-                    trip_length_days=7,
-                    trip_type="round_trip",
-                )
-            ],
-            replies=["Summer Europe round-trip options from BOS."],
+
+class TestItineraryAndAffiliateLinks:
+    """Verify lazy /itinerary endpoint, SQLite itinerary cache, and affiliate deep links."""
+
+    def test_booking_links_clean_without_affiliate_ids(self, mock_settings: Settings) -> None:
+        links = build_booking_links(
+            destination_city="Lisbon",
+            start_date="2027-03-26",
+            end_date="2027-04-02",
+            settings=mock_settings,
         )
-        client = TestClient(create_app(settings=mock_settings, llm=fake_llm))
-        r = client.post(
-            "/chat",
+        assert [b.provider for b in links.book_direct] == ["marriott", "hilton", "ihg"]
+        assert [b.provider for b in links.more_stays] == ["booking", "vrbo"]
+        assert [b.provider for b in links.trains_and_tours] == ["omio", "viator", "airalo"]
+
+        all_links = links.book_direct + links.more_stays + links.trains_and_tours
+        assert all(link.has_affiliate is False for link in all_links)
+
+        booking = next(b for b in links.more_stays if b.provider == "booking")
+        qs = parse_qs(urlparse(booking.url).query)
+        assert qs["ss"] == ["Lisbon"]
+        assert qs["checkin"] == ["2027-03-26"]
+        assert qs["checkout"] == ["2027-04-02"]
+        assert "aid" not in qs
+
+    def test_booking_links_append_affiliate_ids_when_configured(self, tmp_path: Path) -> None:
+        settings = Settings(
+            mock_mode=True,
+            sqlite_cache_path=str(tmp_path / "aff.db"),
+            affiliate_booking_aid="BOOK123",
+            affiliate_vrbo_id="VRBO456",
+            affiliate_marriott_id="MAR789",
+            affiliate_hilton_id="HIL101",
+            affiliate_ihg_id="IHG202",
+            affiliate_omio_id="OMIO303",
+            affiliate_viator_id="VIA404",
+            affiliate_airalo_id="AIR505",
+        )
+        links = build_booking_links(
+            destination_city="Lisbon",
+            start_date="2027-03-26",
+            end_date="2027-04-02",
+            settings=settings,
+        )
+        all_links = links.book_direct + links.more_stays + links.trains_and_tours
+        assert all(link.has_affiliate is True for link in all_links)
+
+        by_provider = {link.provider: parse_qs(urlparse(link.url).query) for link in all_links}
+        assert by_provider["booking"]["aid"] == ["BOOK123"]
+        assert by_provider["vrbo"]["affcid"] == ["VRBO456"]
+        assert by_provider["marriott"]["aff"] == ["MAR789"]
+        assert by_provider["hilton"]["WT.mc_id"] == ["HIL101"]
+        assert by_provider["ihg"]["cm_mmc"] == ["IHG202"]
+        assert by_provider["omio"]["aff_id"] == ["OMIO303"]
+        assert by_provider["viator"]["pid"] == ["VIA404"]
+        assert by_provider["airalo"]["ref"] == ["AIR505"]
+
+    def test_itinerary_endpoint_mock_mode_and_sqlite_caching(
+        self, api_client: TestClient
+    ) -> None:
+        payload = {
+            "destination_city": "Lisbon",
+            "destination_airport": "LIS",
+            "start_date": "2027-03-26",
+            "end_date": "2027-04-02",
+            "user_preferences": {"cabin": "economy"},
+        }
+        r1 = api_client.post("/itinerary", json=payload)
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["cached"] is False
+        assert d1["source"] == "mock"
+        assert d1["num_days"] == 7
+        assert d1["travel_month"] == 3
+        assert len(d1["itinerary"]["daily_plan"]) == 7
+        assert len(d1["itinerary"]["train_day_trips"]) >= 1
+        assert len(d1["itinerary"]["recommended_neighborhoods"]) >= 2
+        assert len(d1["booking_links"]["book_direct"]) == 3
+        assert len(d1["booking_links"]["more_stays"]) == 2
+        assert len(d1["booking_links"]["trains_and_tours"]) == 3
+
+        # Repeat click on same (LIS, 7, month=3) must serve from SQLite cache
+        r2 = api_client.post("/itinerary", json=payload)
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["cached"] is True
+        assert d2["source"] == "cache"
+
+        # Different month (July vs March) must NOT collide with March cache entry
+        july_payload = {**payload, "start_date": "2027-07-16", "end_date": "2027-07-23"}
+        r3 = api_client.post("/itinerary", json=july_payload)
+        assert r3.status_code == 200
+        assert r3.json()["cached"] is False
+        assert r3.json()["travel_month"] == 7
+
+    def test_itinerary_live_llm_and_per_ip_limit_with_vip_bypass(
+        self, tmp_path: Path
+    ) -> None:
+        sample_plan = ItineraryPlan(
+            trip_summary="3 days in Berlin.",
+            daily_plan=[DayPlan(day=1, title="Mitte", highlights=["Brandenburg Gate"])],
+            train_day_trips=[
+                TrainDayTrip(city="Potsdam", travel_time="35 min", why_go="Sanssouci Palace")
+            ],
+            recommended_neighborhoods=[
+                NeighborhoodRecommendation(name="Mitte", vibe="Central", why_stay="Walkable")
+            ],
+        )
+        settings = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            sqlite_cache_path=str(tmp_path / "itin_lim.db"),
+            max_itineraries_per_ip_day=1,
+            vip_access_token="vip-pass",
+        )
+        fake_llm = _ScriptedLLM(structured_outputs=[sample_plan, sample_plan])
+        client = TestClient(create_app(settings=settings, llm=fake_llm))
+
+        # 1st uncached itinerary uses LLM (and normalizes 1 day -> 3 days!)
+        r1 = client.post(
+            "/itinerary",
             json={
-                "message": (
-                    "I want to go to Europe in Summer from Boston for a week, not London or Paris"
-                )
+                "destination_city": "Berlin",
+                "destination_airport": "BER",
+                "start_date": "2027-05-07",
+                "end_date": "2027-05-10",
             },
         )
-        assert r.status_code == 200
-        data = r.json()
-        assert data["search_state"]["candidate_dates"] == ["2027-07-15"]
-        assert data["search_state"]["return_date"] == "2027-07-22"
-        # Confirm `today` was passed to the LLM so it can resolve relative dates / seasons
-        prompt_payload = json.loads(fake_llm.structured_calls[0][1].content)
-        assert prompt_payload["today"] == date.today().isoformat()
+        assert r1.status_code == 200
+        assert r1.json()["source"] == "openrouter"
+        assert len(r1.json()["itinerary"]["daily_plan"]) == 3
 
-    def test_sanitize_validates_llm_dates_and_expand_handles_seasons(self) -> None:
-        ref = date(2026, 12, 13)
-        dirty = IntentPatch(departure_date="2020-01-01", return_date="not-a-date")
-        clean, notes = sanitize_intent_patch(dirty, SearchState(), reference_date=ref)
-        assert clean.departure_date is None
-        assert clean.return_date is None
-        assert len(notes) == 2
-
-        far_future = IntentPatch(departure_date="2029-07-15")
-        clean_far, far_notes = sanitize_intent_patch(
-            far_future, SearchState(), reference_date=ref
+        # 2nd uncached itinerary from same non-VIP IP hits limit -> graceful mock fallback
+        r2 = client.post(
+            "/itinerary",
+            json={
+                "destination_city": "Madrid",
+                "destination_airport": "MAD",
+                "start_date": "2027-05-07",
+                "end_date": "2027-05-10",
+            },
         )
-        assert clean_far.departure_date is None
-        assert any("booking window" in n for n in far_notes)
+        assert r2.status_code == 200
+        assert r2.json()["source"] == "mock"
+        assert r2.json()["fallback_notice"] is not None
 
-        assert expand_date_window("summer", reference_date=ref)[0] == ["2027-07-15"]
-        assert expand_date_window("early summer", reference_date=ref)[0] == ["2027-06-15"]
-        assert expand_date_window("late summer", reference_date=ref)[0] == ["2027-08-15"]
-        assert expand_date_window("spring", reference_date=ref)[0] == ["2027-04-15"]
-        assert expand_date_window("fall", reference_date=ref)[0] == ["2027-10-15"]
-        assert expand_date_window("next month", reference_date=ref)[0] == ["2027-01-15"]
+        # Same request with valid VIP token bypasses per-IP limit and runs LLM
+        r3 = client.post(
+            "/itinerary?vip=vip-pass",
+            json={
+                "destination_city": "Madrid",
+                "destination_airport": "MAD",
+                "start_date": "2027-05-07",
+                "end_date": "2027-05-10",
+            },
+        )
+        assert r3.status_code == 200
+        assert r3.json()["source"] == "openrouter"
+        assert r3.json()["fallback_notice"] is None
+
+
+class TestCostGuardrailsAndVIP:
+    """Verify per-IP rate limit, cached-turns-free, global circuit breaker, and VIP hard cap."""
+
+    def test_per_ip_limit_cached_turns_free_and_vip_bypass_up_to_hard_cap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        serpapi_calls: list[str] = []
+
+        def fake_get(self: Any, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+            assert params is not None
+            dest = str(params["arrival_id"])
+            serpapi_calls.append(dest)
+            req = httpx.Request("GET", url, params=params)
+            return httpx.Response(
+                200,
+                json=_mock_serpapi_payload(str(params["departure_id"]), dest, price=610.0),
+                request=req,
+            )
+
+        monkeypatch.setattr(httpx.Client, "get", fake_get)
+
+        settings = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            serpapi_api_key="serp-test-key",
+            sqlite_cache_path=str(tmp_path / "guard.db"),
+            max_live_searches_per_ip_day=2,
+            daily_serpapi_limit=3,
+            daily_hard_cap=4,
+            vip_access_token="my-vip-secret",
+        )
+        fake_llm = _ScriptedLLM(
+            structured_outputs=[
+                # 1. BOS -> LIS (live call #1; IP searches = 1, global = 1)
+                IntentPatch(origin="BOS", destinations=["LIS"], departure_date="2027-03-26"),
+                # 2. BOS -> LIS repeat (CACHED -> free! IP searches stays 1, global stays 1)
+                IntentPatch(origin="BOS", destinations=["LIS"], departure_date="2027-03-26"),
+                # 3. BOS -> MAD (live call #2; IP searches = 2, global = 2)
+                IntentPatch(origin="BOS", destinations=["MAD"], departure_date="2027-03-26"),
+                # 4. BOS -> OPO (IP limit 2/day reached -> graceful mock fallback!)
+                IntentPatch(origin="BOS", destinations=["OPO"], departure_date="2027-03-26"),
+                # 5. BOS -> OPO with WRONG vip token -> still blocked (mock fallback)
+                IntentPatch(origin="BOS", destinations=["OPO"], departure_date="2027-03-26"),
+                # 6. BOS -> OPO with VALID vip token -> bypasses IP limit (global = 3)
+                IntentPatch(origin="BOS", destinations=["OPO"], departure_date="2027-03-26"),
+                # 7. BOS -> BER with VALID vip token -> bypasses public limit 3 up to hard cap 4
+                IntentPatch(origin="BOS", destinations=["BER"], departure_date="2027-03-26"),
+                # 8. BOS -> MUC with VALID vip token -> exceeds hard cap 4 -> graceful mock!
+                IntentPatch(origin="BOS", destinations=["MUC"], departure_date="2027-03-26"),
+            ],
+            replies=["Summary"] * 8,
+        )
+        client = TestClient(create_app(settings=settings, llm=fake_llm))
+
+        # 1. Live search #1
+        r1 = client.post("/chat", json={"message": "BOS to Lisbon"})
+        assert r1.status_code == 200
+        assert r1.json()["debug_trace"]["mode"] == "live"
+        assert r1.json()["fallback_notice"] is None
+        assert len(serpapi_calls) == 1
+
+        # 2. Cached search is FREE (no SerpApi call, no IP increment)
+        r2 = client.post("/chat", json={"message": "BOS to Lisbon again"})
+        assert r2.status_code == 200
+        assert r2.json()["debug_trace"]["mode"] == "live"
+        assert r2.json()["debug_trace"]["tools_called"][0].startswith("cache_hit:")
+        assert len(serpapi_calls) == 1
+
+        # 3. Live search #2 (hits IP cap of 2)
+        r3 = client.post("/chat", json={"message": "BOS to Madrid"})
+        assert r3.status_code == 200
+        assert r3.json()["debug_trace"]["mode"] == "live"
+        assert len(serpapi_calls) == 2
+
+        # 4. Live search #3 from same IP -> graceful fallback to Mock Mode (NOT 429!)
+        r4 = client.post("/chat", json={"message": "BOS to Porto"})
+        assert r4.status_code == 200
+        assert r4.json()["debug_trace"]["mode"] == "mock"
+        assert r4.json()["fallback_notice"] is not None
+        assert "limit reached" in r4.json()["fallback_notice"].lower()
+        assert len(serpapi_calls) == 2  # Zero SerpApi calls made!
+
+        # 5. Invalid VIP token does NOT bypass
+        r5 = client.post("/chat?vip=wrong-token", json={"message": "BOS to Porto"})
+        assert r5.status_code == 200
+        assert r5.json()["debug_trace"]["mode"] == "mock"
+        assert len(serpapi_calls) == 2
+
+        # 6. Valid VIP token (?vip=) bypasses per-IP limit (global -> 3)
+        r6 = client.post("/chat?vip=my-vip-secret", json={"message": "BOS to Porto"})
+        assert r6.status_code == 200
+        assert r6.json()["debug_trace"]["mode"] == "live"
+        assert r6.json()["debug_trace"]["vip_active"] is True
+        assert r6.json()["fallback_notice"] is None
+        assert len(serpapi_calls) == 3
+
+        # 7. Valid VIP token (X-VIP-Token header) bypasses DAILY_SERPAPI_LIMIT=3 up to hard cap 4
+        r7 = client.post(
+            "/chat",
+            headers={"X-VIP-Token": "my-vip-secret"},
+            json={"message": "BOS to Berlin"},
+        )
+        assert r7.status_code == 200
+        assert r7.json()["debug_trace"]["mode"] == "live"
+        assert len(serpapi_calls) == 4
+
+        # 8. Even VIP stops at DAILY_HARD_CAP=4 -> graceful Mock Mode fallback!
+        r8 = client.post("/chat?vip=my-vip-secret", json={"message": "BOS to Munich"})
+        assert r8.status_code == 200
+        assert r8.json()["debug_trace"]["mode"] == "mock"
+        assert r8.json()["fallback_notice"] is not None
+        assert "hard" in r8.json()["fallback_notice"].lower()
+        assert len(serpapi_calls) == 4
+
+    def test_global_circuit_breaker_is_all_or_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        serpapi_calls: list[str] = []
+
+        def fake_get(self: Any, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+            assert params is not None
+            dest = str(params["arrival_id"])
+            serpapi_calls.append(dest)
+            req = httpx.Request("GET", url, params=params)
+            return httpx.Response(
+                200,
+                json=_mock_serpapi_payload(str(params["departure_id"]), dest),
+                request=req,
+            )
+
+        monkeypatch.setattr(httpx.Client, "get", fake_get)
+
+        settings = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            serpapi_api_key="serp-test-key",
+            sqlite_cache_path=str(tmp_path / "aon.db"),
+            max_live_searches_per_ip_day=10,
+            daily_serpapi_limit=2,  # Only 2 global calls allowed today
+            daily_hard_cap=5,
+        )
+        fake_llm = _ScriptedLLM(
+            structured_outputs=[
+                # Turn 1 needs 1 call (fits inside 2)
+                IntentPatch(origin="BOS", destinations=["LIS"], departure_date="2027-03-26"),
+                # Turn 2 needs 2 uncached calls (1 + 2 = 3 > 2) -> ALL mock, ZERO SerpApi calls!
+                IntentPatch(
+                    origin="BOS",
+                    destinations=["MAD", "OPO"],
+                    replace_destinations=True,
+                    departure_date="2027-03-26",
+                ),
+            ],
+            replies=["Summary"] * 2,
+        )
+        client = TestClient(create_app(settings=settings, llm=fake_llm))
+
+        r1 = client.post("/chat", json={"message": "BOS to Lisbon"})
+        assert r1.json()["debug_trace"]["mode"] == "live"
+        assert len(serpapi_calls) == 1
+
+        r2 = client.post("/chat", json={"message": "BOS to Madrid and Porto"})
+        d2 = r2.json()
+        assert d2["debug_trace"]["mode"] == "mock"
+        assert d2["fallback_notice"] is not None
+        assert len(serpapi_calls) == 1  # All-or-nothing: did NOT fetch 1 live + 1 mock!
+        assert all(ev.startswith("mock_fetch:") for ev in d2["debug_trace"]["tools_called"])
+
+
+class TestCacheAndHealth:
+    """Verify SQLite 24h TTL cache separation, /health, UI HTML, and session deletion."""
+
+    def test_sqlite_cache_ttl_and_key_separation(self, tmp_path: Path) -> None:
+        cache = SQLiteFlightCache(db_path=tmp_path / "cache.db", ttl_hours=24)
+        rt = [{"id": "rt-1", "price_usd": 580.0}]
+        ow = [{"id": "ow-1", "price_usd": 310.0}]
+
+        cache.set(
+            "bos",
+            "lis",
+            "2027-03-26",
+            rt,
+            trip_type="round_trip",
+            return_date="2027-04-02",
+            now=100,
+        )
+        cache.set("bos", "lis", "2027-03-26", ow, trip_type="one_way", now=100)
+
+        assert (
+            cache.get(
+                "BOS",
+                "LIS",
+                "2027-03-26",
+                trip_type="round_trip",
+                return_date="2027-04-02",
+                now=100 + 3600,
+            )
+            == rt
+        )
+        assert cache.get("BOS", "LIS", "2027-03-26", trip_type="one_way", now=100 + 3600) == ow
+        # Expired after 24h
+        assert cache.get("BOS", "LIS", "2027-03-26", trip_type="one_way", now=100 + 86401) is None
+
+    def test_health_vip_flag_and_ui_has_trip_planner_without_hidden_city(
+        self, api_client: TestClient
+    ) -> None:
+        h = api_client.get("/health?vip=test-vip-secret")
+        assert h.status_code == 200
+        body = h.json()
+        assert body["status"] == "ok"
+        assert body["vip_active"] is True
+        assert body["daily_serpapi_limit"] == 15
+        assert body["daily_hard_cap"] == 25
+
+        index = api_client.get("/")
+        assert index.status_code == 200
+        assert "Plan This Trip" in index.text
+        assert "hidden-city" not in index.text.lower()
+        assert "hidden_city" not in index.text.lower()
+
+        reset = api_client.delete("/sessions/nonexistent")
+        assert reset.status_code == 200
+        assert reset.json()["cleared"] is False

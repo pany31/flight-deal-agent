@@ -1,30 +1,34 @@
-# Flight Deal Agent
+# Flight Deal Agent — Price-First Discovery & Instant Trip Planner
 
-A conversational flight research agent built with **Python 3.11+**, **LangGraph 1.x**, **FastAPI**, and **Pydantic v2**. It finds real flight options—including non-obvious **hidden-city fares**—and lets travelers iteratively refine searches in natural language.
+A production-ready conversational flight discovery and instant trip-planning agent built with **Python 3.12**, **LangGraph 1.x**, **FastAPI**, **Pydantic v2**, and **SQLite**.
 
-> **Core Philosophy:** Deterministic Python performs all heavy lifting (date expansion, SerpApi calls, 24h SQLite caching, filtering, hidden-city detection, price math, and ranking). The LLM handles only intent extraction, deciding whether to ask `<= 1` clarifying question vs. assuming defaults, and explaining trade-offs and risks.
+> **Core Philosophy:** Deterministic Python performs all heavy lifting (Friday-to-Friday date expansion, SerpApi calls, SQLite caching, session persistence, rate-limit circuit breakers, filtering, price-first ranking, and affiliate deep-link generation). The LLM handles intent parsing, concise flight trade-off explanations, and lazy-loaded structured itineraries.
 
 ---
 
 ## Key Features
 
-- **4-Node LangGraph 1.x Workflow:** `parse_intent` → `fetch_flights` → `rank_and_hidden_city` → `respond` (zero deprecated `AgentExecutor`).
-- **Hidden-City Fare Detection:** Compares curated beyond-destination spokes (capped at 3–4 spokes per target hub) against baseline standard fares, computes exact dollar/percentage savings, and attaches mandatory risk warnings (carry-on only, one-way only, airline ToS risk).
-- **Multi-Turn Conversational Refinement:** Deterministically merges follow-ups like *"skip France, try Portugal instead"* and *"no layovers over 4 hours"* into typed `SearchState`.
-- **OpenRouter LLM Flexibility:** Uses `langchain-openai` (`ChatOpenAI`) pointed at `https://openrouter.ai/api/v1` so you can swap models via `.env`.
-- **SerpApi + 24h SQLite Cache:** Queries Google Flights via SerpApi and caches `(origin, dest, date)` locally for 24 hours to protect free-tier quota.
-- **Offline Mock Mode (`MOCK_MODE=true`):** Serves realistic canned fixtures (including a `BOS → CUN via MEX` hidden-city deal and a multi-turn Europe dataset) so the app and `pytest` run with **zero API calls**.
-- **Minimalist Web UI:** Single-page light-mode frontend (`static/index.html`) served directly by FastAPI at `/` with structured Flight Cards and a collapsible **Agent Trace** drawer.
+- **4-Node LangGraph 1.x Workflow (`/chat`):** `parse_intent` → `fetch_flights` → `rank_flights` → `respond` (zero deprecated `AgentExecutor`).
+- **Smart Defaults & Multi-Turn Refinements:** Defaults to **7-day Friday-to-Friday round-trips** and caps broad regional searches (like `"Europe"`) at 3 cities/turn. Supports natural follow-ups (*"skip France, try Portugal instead"*, *"no layovers over 4 hours"*, *"show one-way fares"*).
+- **Lazy-Loaded Click-to-Itinerary (`POST /itinerary`):** Clicking **"Plan This Trip →"** on any flight card generates a day-count-calibrated itinerary (`trip_summary`, `daily_plan`, `train_day_trips`, `recommended_neighborhoods`), cached for 7 days in SQLite by `(destination_airport, num_days, travel_month)`.
+- **Pure-Python Affiliate Deep Links (`app/links.py`):** Pre-filled booking buttons grouped by **Book Direct** (Marriott, Hilton, IHG), **More Stays** (Booking.com, Vrbo), and **Trains, Tours & Essentials** (Omio, Viator, Airalo). Automatically appends affiliate IDs from `.env` or outputs clean standard URLs when blank.
+- **Production Cost Guardrails (No Login Required):**
+  - Per-IP daily live search cap (`MAX_LIVE_SEARCHES_PER_IP_DAY=3`; cached turns are free)
+  - Global daily public SerpApi cap (`DAILY_SERPAPI_LIMIT=15`) with all-or-nothing pre-check so live and mock flights never mix
+  - VIP bypass (`?vip=<token>` or `X-VIP-Token`) up to `DAILY_HARD_CAP=25`
+  - Graceful fallback to Mock Mode with a subtle `fallback_notice` banner (never HTTP 429)
+- **Persistent SQLite Sessions:** Conversations survive `uvicorn --reload` and server restarts.
+- **Offline Mock Mode (`MOCK_MODE=true`):** Full app and `pytest` suite run with zero external API calls.
 
 ---
 
 ## Documentation
 
 - [AGENTS.md](AGENTS.md) — Project rules, coding standards, commands, and hard guardrails
-- [docs/architecture.md](docs/architecture.md) — 4-node LangGraph flow, Pydantic `SearchState`, and multi-turn merge rules
-- [docs/tools.md](docs/tools.md) — SerpApi client, SQLite 24h cache, hub-to-spoke map, and Mock Mode fixtures
-- [docs/prompts.md](docs/prompts.md) — Clarification policy, structured intent extraction, and hidden-city disclosure rules
-- [docs/style.md](docs/style.md) — Light-mode UI design system and Flight Card / Agent Trace specs
+- [docs/architecture.md](docs/architecture.md) — 4-node LangGraph flow, `/itinerary` flow, and SQLite persistence
+- [docs/tools.md](docs/tools.md) — SerpApi client, SQLite tables, cost guardrails, and affiliate link builder
+- [docs/prompts.md](docs/prompts.md) — Clarification policy, intent extraction, and itinerary prompts
+- [docs/style.md](docs/style.md) — Minimalist light-mode UI, Flight Cards, and Slide-Over Trip Planner drawer
 
 ---
 
@@ -32,84 +36,55 @@ A conversational flight research agent built with **Python 3.11+**, **LangGraph 
 
 ### 1. Create a Python 3.11+ Environment
 ```bash
-python3.11 -m venv .venv
+uv venv --python 3.12 .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+uv pip install -e ".[dev]"
 ```
 
 ### 2. Configure `.env`
-Copy `.env.example` to `.env` (already pre-configured for `MOCK_MODE=true` out of the box):
 ```bash
 cp .env.example .env
 ```
-
-To run with live LLM reasoning and/or live Google Flights data, fill in:
-```env
-OPENROUTER_API_KEY=sk-or-...
-OPENROUTER_MODEL=google/gemini-3.8-flash
-OPENROUTER_FALLBACK_MODELS=openai/gpt-4.1-mini
-SERPAPI_API_KEY=...
-MOCK_MODE=false
-MAX_SERPAPI_CALLS_PER_TURN=10
-```
-*(Tip: You can keep `MOCK_MODE=true` while setting `OPENROUTER_API_KEY` to test live OpenRouter reasoning against zero-cost mock flight fixtures.)*
+For live flight & LLM mode, set `OPENROUTER_API_KEY`, `SERPAPI_API_KEY`, `MOCK_MODE=false`, and customize `VIP_ACCESS_TOKEN` and any optional `AFFILIATE_*` IDs.
 
 ### 3. Run the FastAPI Server & Web UI
 ```bash
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-Open **http://127.0.0.1:8000** in your browser to use the chat UI and Agent Trace drawer.
+Open **http://127.0.0.1:8000** (or `http://127.0.0.1:8000/?vip=your_token` for VIP live testing).
 
-### 4. Run Tests
+### 4. Run Tests & Lint
 ```bash
 MOCK_MODE=true pytest -v
+ruff check app tests
 ```
 
 ---
 
 ## Example API (`curl`) Requests
 
-### Health Check
-```bash
-curl http://127.0.0.1:8000/health
-```
-
-### 1. Initial Multi-Turn Europe Search
+### 1. Multi-Turn Flight Discovery
 ```bash
 curl -s -X POST http://127.0.0.1:8000/chat \
   -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "demo-europe",
-    "message": "Best trips from BOS to Europe end of March"
-  }' | python3 -m json.tool
+  -d '{"session_id": "demo-europe", "message": "Best trips from BOS to Europe end of March"}' | python3 -m json.tool
 ```
 
-### 2. Refine Destination & Exclude a Country
+### 2. Refine Results
 ```bash
 curl -s -X POST http://127.0.0.1:8000/chat \
   -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "demo-europe",
-    "message": "Skip France, try Portugal instead"
-  }' | python3 -m json.tool
+  -d '{"session_id": "demo-europe", "message": "Skip France, try Portugal instead"}' | python3 -m json.tool
 ```
 
-### 3. Add a Layover Constraint
+### 3. Lazy-Loaded Click-to-Itinerary + Booking Links
 ```bash
-curl -s -X POST http://127.0.0.1:8000/chat \
+curl -s -X POST http://127.0.0.1:8000/itinerary \
   -H "Content-Type: application/json" \
   -d '{
-    "session_id": "demo-europe",
-    "message": "No layovers over 4 hours"
-  }' | python3 -m json.tool
-```
-
-### 4. Hidden-City Demo (`BOS → CUN via MEX` vs `BOS → MEX`)
-```bash
-curl -s -X POST http://127.0.0.1:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "session_id": "demo-mex",
-    "message": "Find the cheapest flights from BOS to Mexico City end of March"
+    "destination_city": "Lisbon",
+    "destination_airport": "LIS",
+    "start_date": "2027-03-26",
+    "end_date": "2027-04-02"
   }' | python3 -m json.tool
 ```

@@ -22,7 +22,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from app.config import Settings
-from app.fixtures import AIRPORT_LABELS, REGION_TO_AIRPORTS
+from app.fixtures import REGION_TO_AIRPORTS
 from app.offline_parser import parse_offline_demo
 from app.schemas import DebugTrace, FlightOption, IntentPatch, SearchState
 
@@ -32,7 +32,7 @@ T = TypeVar("T")
 
 def _intent_system_prompt() -> str:
     regions = ", ".join(sorted(k.title() for k in REGION_TO_AIRPORTS))
-    return f"""You are the intent extraction component of Flight Deal Agent.
+    return f"""You are the intent extraction component of a Price-First Flight Discovery Agent.
 Users may write in ANY language, informally, with typos. Understand meaning, not keywords.
 
 Input JSON fields:
@@ -58,15 +58,14 @@ Rules:
    replace_destinations=true. Pure refinements (exclusions, layover, stops, budget) must NOT
    change destinations or destination_region.
 6. Numbers: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" -> max_stops=0;
-   "under $400" -> max_price_usd=400.
+   "under $800" -> max_price_usd=800.
 7. Dates: whenever the user mentions ANY timeframe—a season ("summer", "winter"), holiday
-   ("Christmas", "Thanksgiving"), relative phrase ("next month", "in 2 months", "next Friday"),
-   month ("end of March"), or exact date—set BOTH date_window_text (short English phrase) AND
-   departure_date (a concrete future ISO YYYY-MM-DD within 330 days of `today`, e.g., for
-   "summer" pick mid-July YYYY-07-15; for "early summer" YYYY-06-15; for "late summer" YYYY-08-15).
-   If the user mentions trip length ("for a week", "10 days"), set trip_length_days (7, 10) and
-   trip_type="round_trip" (leave return_date null so Python adds the days). For "return flights" /
-   "round trip", set trip_type="round_trip".
+   ("Christmas", "Thanksgiving"), relative phrase ("next month", "in 2 months"), month
+   ("end of March"), or exact date—set BOTH date_window_text (short English phrase) AND
+   departure_date (a concrete future ISO YYYY-MM-DD within 330 days of `today`, preferring a
+   Friday when the user gave a fuzzy window like "summer"). If the user mentions trip length
+   ("for a week", "10 days"), set trip_length_days (7, 10) and leave return_date null so Python
+   computes it. Default trip_type is round_trip; only set trip_type="one_way" if requested.
 8. reset_search=true only for a clearly new, unrelated trip.
 9. clarifying_question: ONLY if, after merging this turn, the departure origin is still unknown
    (or there is no destination at all): ONE short question in the user's language. Else null.
@@ -74,21 +73,19 @@ Rules:
 """
 
 
-RESPONDER_SYSTEM_PROMPT = """You are Flight Deal Agent, a concise travel research assistant.
+RESPONDER_SYSTEM_PROMPT = """You are a concise, price-first flight discovery assistant.
 You receive deterministic Python-calculated flight options, the active SearchState, the
 DebugTrace, and the user's latest message.
 
 Hard rules:
 1. Reply in the same language as user_message.
-2. NEVER alter, recalculate, or invent prices, savings, percentages, durations, layover times,
-   or routes. Copy all numbers verbatim from the provided JSON.
-3. Lead with the best trade-offs (cheapest standard option vs. hidden-city deal if present).
-4. Explicitly list the assumed defaults in 1 concise line.
-5. MANDATORY: If ANY flight has is_hidden_city=true, you MUST include clear warnings covering:
-   - Carry-on bag only (no checked luggage)
-   - One-way tickets only (remaining legs are cancelled if you skip a segment)
-   - Airline ToS / frequent-flyer policy risk
-   - Passport/visa rules apply to the ticketed final destination
+2. NEVER alter, recalculate, or invent prices, durations, layover times, routes, or URLs.
+   Copy all numbers verbatim from the provided JSON.
+3. Lead with the best price-vs-convenience trade-offs (cheapest option vs. fastest/nonstop option).
+4. Explicitly state the assumed defaults in 1 concise line.
+5. Do NOT generate day-by-day itineraries in this chat reply — instead, briefly mention that
+   the traveler can click "Plan This Trip" on any flight card for an instant itinerary and
+   booking links.
 6. If ranked_flights is empty:
    - FIRST check debug_trace.errors and debug_trace.flights_fetched. If flights_fetched == 0
      and errors is non-empty, tell the user honestly that the flight search provider returned
@@ -96,12 +93,6 @@ Hard rules:
    - Otherwise, say no flights matched the filters and suggest which filter to relax.
 7. Keep it crisp and finish with a 1-line refinement prompt.
 """
-
-HIDDEN_CITY_GUARDRAIL_TEXT = (
-    "\n\n**Hidden-City Risks:** Carry-on bag only (checked luggage goes to the final "
-    "ticketed destination), one-way tickets only (remaining legs are cancelled if "
-    "skipped), and airline ToS / frequent-flyer policy risks apply."
-)
 
 
 class LLMUnavailableError(RuntimeError):
@@ -272,65 +263,50 @@ def template_response(
 
     lines: list[str] = []
     target_label = state.destination_region or ", ".join(state.destinations)
-    dates_label = ", ".join(state.candidate_dates)
+    date_range = (
+        f"{state.candidate_dates[0]} → {state.return_date}"
+        if state.trip_type == "round_trip" and state.return_date and state.candidate_dates
+        else ", ".join(state.candidate_dates)
+    )
     lines.append(
         f"Found {len(flights)} top option(s) from **{state.origin}** to "
-        f"**{target_label}** ({dates_label}):"
+        f"**{target_label}** ({date_range}):"
     )
 
-    hc_flights = [f for f in flights if f.is_hidden_city and f.hidden_city is not None]
-    std_flights = [f for f in flights if not f.is_hidden_city]
+    cheapest = flights[0]
+    layover_str = _format_duration(cheapest.max_layover_minutes)
+    stop_text = (
+        "Nonstop"
+        if cheapest.stops == 0
+        else f"{cheapest.stops} stop (max layover {layover_str})"
+    )
+    dur_str = _format_duration(cheapest.total_duration_minutes)
+    lines.append(
+        f"- **Lowest Price:** **${cheapest.price_usd:g}** on {cheapest.airline} "
+        f"(`{cheapest.origin} → {cheapest.destination}`, {dur_str}, {stop_text})."
+    )
 
-    if hc_flights:
-        best_hc = hc_flights[0]
-        meta = best_hc.hidden_city
-        assert meta is not None
-        hub_name = AIRPORT_LABELS.get(meta.target_hub, meta.target_hub)
-        spoke_name = AIRPORT_LABELS.get(
-            meta.ticketed_final_destination, meta.ticketed_final_destination
-        )
-        hc_route = f"{best_hc.origin} → {meta.target_hub} → {meta.ticketed_final_destination}"
-        lines.append(
-            f"- **Best Hidden-City Deal:** **${best_hc.price_usd:g}** on {best_hc.airline} "
-            f"(`{best_hc.origin} → {meta.target_hub}` by booking `{hc_route}` "
-            f"and exiting in {hub_name}, skipping {spoke_name}). "
-            f"Saves **${meta.savings_usd:g} ({meta.savings_pct}%)** vs. the "
-            f"**${meta.baseline_price_usd:g}** standard baseline."
-        )
-
-    if std_flights:
-        best_std = std_flights[0]
-        layover_str = _format_duration(best_std.max_layover_minutes)
-        stop_text = (
+    fastest = min(flights, key=lambda f: (f.total_duration_minutes, f.price_usd))
+    if fastest.id != cheapest.id:
+        f_lay = _format_duration(fastest.max_layover_minutes)
+        f_stop = (
             "Nonstop"
-            if best_std.stops == 0
-            else f"{best_std.stops} stop (max layover {layover_str})"
+            if fastest.stops == 0
+            else f"{fastest.stops} stop (max layover {f_lay})"
         )
-        dur_str = _format_duration(best_std.ridden_duration_minutes)
         lines.append(
-            f"- **Best Standard Option:** **${best_std.price_usd:g}** on {best_std.airline} "
-            f"(`{best_std.origin} → {best_std.effective_destination}`, {dur_str}, {stop_text})."
+            f"- **Fastest Option:** **${fastest.price_usd:g}** on {fastest.airline} "
+            f"(`{fastest.origin} → {fastest.destination}`, "
+            f"{_format_duration(fastest.total_duration_minutes)}, {f_stop})."
         )
 
     if state.assumed_defaults:
         lines.append(f"\n**Assumed defaults:** {' · '.join(state.assumed_defaults)}.")
 
-    if hc_flights:
-        lines.append(
-            "\n**Hidden-City Risk Warnings:**\n"
-            "- **Carry-on only:** Do not check bags—checked luggage goes to the ticketed "
-            "final destination.\n"
-            "- **One-way tickets only:** Airlines cancel remaining segments (including return "
-            "legs) if you miss a flight.\n"
-            "- **Airline ToS & loyalty risk:** Hidden-city ticketing violates most airline "
-            "Contracts of Carriage; skip adding a frequent-flyer number.\n"
-            "- **Entry documents:** Ensure you meet passport/visa rules for the ticketed "
-            "final destination."
-        )
-
     lines.append(
-        "\nWant to refine these results (e.g., exclude a country, cap layover hours, "
-        "or set a max budget)?"
+        '\nClick **"Plan This Trip →"** on any flight card for an instant day-by-day itinerary '
+        "and booking links, or tell me how you'd like to refine (e.g., exclude a country, cap "
+        "layover hours, or switch to one-way)."
     )
     return "\n".join(lines)
 
@@ -344,11 +320,7 @@ def synthesize_response(
     user_message: str = "",
     llm: Any | None = None,
 ) -> tuple[str, str | None, list[str]]:
-    """Write the results message. Returns (text, model_used, errors).
-
-    If LLM synthesis fails after a successful search, a deterministic summary of the
-    Python-computed results is shown instead (no guessing involved) and the error is reported.
-    """
+    """Write the results message. Returns (text, model_used, errors)."""
     if resolve_llm_mode(settings, llm) != "openrouter":
         return template_response(state=state, flights=flights, trace=trace), None, []
 
@@ -385,12 +357,6 @@ def synthesize_response(
             [f"LLM response writing failed; showing deterministic summary instead: {exc}"],
         )
 
-    # Hard guardrail: guarantee carry-on & one-way hidden-city risk notes if any HC deal exists
-    lowered = content.lower()
-    if any(f.is_hidden_city for f in flights) and (
-        "carry-on" not in lowered or "one-way" not in lowered
-    ):
-        content += HIDDEN_CITY_GUARDRAIL_TEXT
     warnings = [f"Backup model used after failure — {f}" for f in failures]
     return content.strip(), model_used, warnings
 

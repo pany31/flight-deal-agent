@@ -1,4 +1,4 @@
-"""Curated airport/region mappings, hub-to-spoke maps, and deterministic Mock Mode fixtures."""
+"""Curated airport/region mappings and deterministic Mock Mode flight fixtures."""
 
 from __future__ import annotations
 
@@ -6,28 +6,19 @@ import hashlib
 
 from app.schemas import FlightLeg, FlightOption
 
-# Curated beyond-hub spoke mapping (hard-capped at MAX_HIDDEN_CITY_SPOKES = 4)
-HUB_TO_SPOKES: dict[str, list[str]] = {
-    "MEX": ["CUN", "GDL", "MTY", "SJD"],
-    "LIS": ["FAO", "OPO", "MAD", "BCN"],
-    "CDG": ["LYS", "NCE", "MRS", "BRU"],
-    "LHR": ["DUB", "EDI", "AMS", "MAN"],
-    "MAD": ["BCN", "SVQ", "LIS", "PMI"],
-    "FRA": ["MUC", "BER", "ZRH", "VIE"],
-    "JFK": ["BOS", "DCA", "BUF", "YYZ"],
-    "ORD": ["DTW", "MSP", "MKE", "IND"],
-}
-
+# Broad regions list popular gateways in priority order; regional turns are capped by
+# Settings.max_destinations_per_turn (default 3) after applying user exclusions.
 REGION_TO_AIRPORTS: dict[str, list[str]] = {
-    "europe": ["CDG", "LIS", "OPO", "MAD", "LHR"],
+    "europe": ["LIS", "MAD", "CDG", "OPO", "LHR", "FRA"],
     "portugal": ["LIS", "OPO"],
     "france": ["CDG"],
-    "spain": ["MAD"],
+    "spain": ["MAD", "BCN"],
     "uk": ["LHR"],
     "united kingdom": ["LHR"],
     "england": ["LHR"],
     "germany": ["FRA", "MUC", "BER"],
-    "mexico": ["MEX"],
+    "italy": ["FCO", "MXP"],
+    "mexico": ["MEX", "CUN"],
 }
 
 COUNTRY_TO_AIRPORTS: dict[str, list[str]] = {
@@ -38,6 +29,7 @@ COUNTRY_TO_AIRPORTS: dict[str, list[str]] = {
     "united kingdom": ["LHR", "LGW", "EDI", "MAN"],
     "england": ["LHR", "LGW", "MAN"],
     "germany": ["FRA", "MUC", "BER"],
+    "italy": ["FCO", "MXP", "VCE"],
     "mexico": ["MEX", "CUN", "GDL", "MTY", "SJD"],
     "ireland": ["DUB"],
     "netherlands": ["AMS"],
@@ -68,18 +60,17 @@ CITY_TO_AIRPORT: dict[str, str] = {
     "mexico city": "MEX",
     "cancun": "CUN",
     "cancún": "CUN",
-    "guadalajara": "GDL",
-    "monterrey": "MTY",
     "paris": "CDG",
     "lisbon": "LIS",
     "porto": "OPO",
-    "faro": "FAO",
     "madrid": "MAD",
     "barcelona": "BCN",
     "london": "LHR",
     "frankfurt": "FRA",
     "munich": "MUC",
     "berlin": "BER",
+    "rome": "FCO",
+    "milan": "MXP",
     "dublin": "DUB",
     "amsterdam": "AMS",
     "tokyo": "NRT",
@@ -87,20 +78,16 @@ CITY_TO_AIRPORT: dict[str, str] = {
 
 AIRPORT_LABELS: dict[str, str] = {
     "BOS": "Boston",
-    "JFK": "New York (JFK)",
+    "JFK": "New York",
     "EWR": "Newark",
     "ORD": "Chicago",
     "SFO": "San Francisco",
     "LAX": "Los Angeles",
     "MEX": "Mexico City",
     "CUN": "Cancún",
-    "GDL": "Guadalajara",
-    "MTY": "Monterrey",
-    "SJD": "Los Cabos",
     "CDG": "Paris",
     "LIS": "Lisbon",
     "OPO": "Porto",
-    "FAO": "Faro",
     "PDL": "Ponta Delgada",
     "MAD": "Madrid",
     "BCN": "Barcelona",
@@ -109,8 +96,17 @@ AIRPORT_LABELS: dict[str, str] = {
     "FRA": "Frankfurt",
     "MUC": "Munich",
     "BER": "Berlin",
+    "FCO": "Rome",
+    "MXP": "Milan",
     "IAH": "Houston",
+    "NRT": "Tokyo",
 }
+
+
+def city_name_for_airport(airport: str) -> str:
+    """Return a clean human-readable city name for an IATA code."""
+    code = airport.upper().strip()
+    return AIRPORT_LABELS.get(code, code)
 
 
 def _make_option(
@@ -124,21 +120,20 @@ def _make_option(
     airline: str,
     legs: list[FlightLeg],
     cabin: str = "economy",
-    trip_type: str = "one_way",
+    trip_type: str = "round_trip",
 ) -> FlightOption:
     total_duration = sum(leg.duration_minutes + leg.layover_after_minutes for leg in legs)
     max_layover = max((leg.layover_after_minutes for leg in legs), default=0)
     return FlightOption(
         id=flight_id,
         origin=origin,
-        effective_destination=dest,
-        ticketed_destination=dest,
+        destination=dest,
+        destination_city=city_name_for_airport(dest),
         date=flight_date,
         return_date=return_date if trip_type == "round_trip" else None,
         price_usd=price_usd,
         airline=airline,
         total_duration_minutes=total_duration,
-        ridden_duration_minutes=total_duration,
         stops=max(len(legs) - 1, 0),
         max_layover_minutes=max_layover,
         cabin=cabin,
@@ -153,7 +148,7 @@ def get_mock_flights(
     flight_date: str,
     *,
     cabin: str = "economy",
-    trip_type: str = "one_way",
+    trip_type: str = "round_trip",
     return_date: str | None = None,
 ) -> list[FlightOption]:
     """Return realistic deterministic mock flights for (origin, dest, flight_date)."""
@@ -161,234 +156,16 @@ def get_mock_flights(
     d = dest.upper().strip()
     ret = return_date if trip_type == "round_trip" else None
 
-    def _tag_return(opts: list[FlightOption]) -> list[FlightOption]:
-        if ret is None:
-            return opts
-        return [opt.model_copy(update={"return_date": ret}) for opt in opts]
-
-    # Slight deterministic price bump if cabin is upgraded
     cabin_mult = {
         "economy": 1.0,
         "premium_economy": 1.45,
         "business": 2.6,
         "first": 3.8,
     }.get(cabin, 1.0)
-    trip_mult = 1.85 if trip_type == "round_trip" else 1.0
+    trip_mult = 1.8 if trip_type == "round_trip" else 1.0
 
-    def p(base: float) -> float:
-        return round(base * cabin_mult * trip_mult, 2)
-
-    # ------------------------------------------------------------------
-    # Scenario A: Classic Hidden-City Demo (BOS/JFK -> CUN via MEX vs MEX)
-    # ------------------------------------------------------------------
-    if o in {"BOS", "JFK", "ORD"} and d == "MEX":
-        return [
-            _make_option(
-                flight_id=f"mock-{o}-MEX-am-{flight_date}",
-                origin=o,
-                dest="MEX",
-                flight_date=flight_date,
-                price_usd=p(365),
-                airline="Aeroméxico",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="MEX",
-                        departure_time=f"{flight_date}T08:15",
-                        arrival_time=f"{flight_date}T12:55",
-                        duration_minutes=340,
-                        airline="Aeroméxico",
-                        flight_number="AM409",
-                    )
-                ],
-            ),
-            _make_option(
-                flight_id=f"mock-{o}-MEX-ua-{flight_date}",
-                origin=o,
-                dest="MEX",
-                flight_date=flight_date,
-                price_usd=p(342),
-                airline="United Airlines",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="IAH",
-                        departure_time=f"{flight_date}T06:40",
-                        arrival_time=f"{flight_date}T10:05",
-                        duration_minutes=265,
-                        airline="United Airlines",
-                        flight_number="UA1182",
-                        layover_after_minutes=115,
-                    ),
-                    FlightLeg(
-                        departure_airport="IAH",
-                        arrival_airport="MEX",
-                        departure_time=f"{flight_date}T12:00",
-                        arrival_time=f"{flight_date}T14:15",
-                        duration_minutes=135,
-                        airline="United Airlines",
-                        flight_number="UA1079",
-                    ),
-                ],
-            ),
-        ]
-
-    if o in {"BOS", "JFK", "ORD"} and d == "CUN":
-        return [
-            # Flagship Hidden-City Fare: BOS -> MEX -> CUN for $218 (vs $342/$365 to MEX)
-            _make_option(
-                flight_id=f"mock-{o}-CUN-via-MEX-{flight_date}",
-                origin=o,
-                dest="CUN",
-                flight_date=flight_date,
-                price_usd=p(218),
-                airline="Aeroméxico",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="MEX",
-                        departure_time=f"{flight_date}T08:15",
-                        arrival_time=f"{flight_date}T12:55",
-                        duration_minutes=340,
-                        airline="Aeroméxico",
-                        flight_number="AM409",
-                        layover_after_minutes=130,
-                    ),
-                    FlightLeg(
-                        departure_airport="MEX",
-                        arrival_airport="CUN",
-                        departure_time=f"{flight_date}T15:05",
-                        arrival_time=f"{flight_date}T18:20",
-                        duration_minutes=135,
-                        airline="Aeroméxico",
-                        flight_number="AM521",
-                    ),
-                ],
-            ),
-            _make_option(
-                flight_id=f"mock-{o}-CUN-b6-{flight_date}",
-                origin=o,
-                dest="CUN",
-                flight_date=flight_date,
-                price_usd=p(289),
-                airline="JetBlue",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="CUN",
-                        departure_time=f"{flight_date}T09:10",
-                        arrival_time=f"{flight_date}T13:35",
-                        duration_minutes=265,
-                        airline="JetBlue",
-                        flight_number="B61751",
-                    )
-                ],
-            ),
-        ]
-
-    if o in {"BOS", "JFK", "ORD"} and d in {"GDL", "MTY", "SJD"}:
-        # More expensive than baseline MEX so hidden-city detector must NOT flag these
-        spoke_prices = {"GDL": 389, "MTY": 378, "SJD": 412}
-        return [
-            _make_option(
-                flight_id=f"mock-{o}-{d}-via-MEX-{flight_date}",
-                origin=o,
-                dest=d,
-                flight_date=flight_date,
-                price_usd=p(spoke_prices[d]),
-                airline="Aeroméxico",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="MEX",
-                        departure_time=f"{flight_date}T08:15",
-                        arrival_time=f"{flight_date}T12:55",
-                        duration_minutes=340,
-                        airline="Aeroméxico",
-                        flight_number="AM409",
-                        layover_after_minutes=120,
-                    ),
-                    FlightLeg(
-                        departure_airport="MEX",
-                        arrival_airport=d,
-                        departure_time=f"{flight_date}T14:55",
-                        arrival_time=f"{flight_date}T16:25",
-                        duration_minutes=90,
-                        airline="Aeroméxico",
-                        flight_number="AM218",
-                    ),
-                ],
-            )
-        ]
-
-    # ------------------------------------------------------------------
-    # Scenario B: Multi-Turn Europe Refinement (France, Portugal, Spain, UK)
-    # ------------------------------------------------------------------
-    if d == "CDG":
-        return [
-            _make_option(
-                flight_id=f"mock-{o}-CDG-af-{flight_date}",
-                origin=o,
-                dest="CDG",
-                flight_date=flight_date,
-                price_usd=p(410),
-                airline="Air France",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="CDG",
-                        departure_time=f"{flight_date}T18:30",
-                        arrival_time=f"{flight_date}T07:25",
-                        duration_minutes=415,
-                        airline="Air France",
-                        flight_number="AF333",
-                    )
-                ],
-            ),
-            _make_option(
-                flight_id=f"mock-{o}-CDG-tp-{flight_date}",
-                origin=o,
-                dest="CDG",
-                flight_date=flight_date,
-                price_usd=p(360),
-                airline="TAP Air Portugal",
-                cabin=cabin,
-                trip_type=trip_type,
-                legs=[
-                    FlightLeg(
-                        departure_airport=o,
-                        arrival_airport="LIS",
-                        departure_time=f"{flight_date}T19:15",
-                        arrival_time=f"{flight_date}T06:50",
-                        duration_minutes=395,
-                        airline="TAP Air Portugal",
-                        flight_number="TP218",
-                        layover_after_minutes=135,
-                    ),
-                    FlightLeg(
-                        departure_airport="LIS",
-                        arrival_airport="CDG",
-                        departure_time=f"{flight_date}T09:05",
-                        arrival_time=f"{flight_date}T12:35",
-                        duration_minutes=150,
-                        airline="TAP Air Portugal",
-                        flight_number="TP432",
-                    ),
-                ],
-            ),
-        ]
+    def p(base_one_way: float) -> float:
+        return round(base_one_way * cabin_mult * trip_mult, 2)
 
     if d == "LIS":
         return [
@@ -397,7 +174,8 @@ def get_mock_flights(
                 origin=o,
                 dest="LIS",
                 flight_date=flight_date,
-                price_usd=p(445),
+                return_date=ret,
+                price_usd=p(340),
                 airline="TAP Air Portugal",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -413,13 +191,14 @@ def get_mock_flights(
                     )
                 ],
             ),
-            # Long 5h 15m layover (315 min) — filtered out when max_layover_hours = 4
+            # 5h 15m layover (315 min) — filtered out when max_layover_hours=4
             _make_option(
                 flight_id=f"mock-{o}-LIS-s4-{flight_date}",
                 origin=o,
                 dest="LIS",
                 flight_date=flight_date,
-                price_usd=p(385),
+                return_date=ret,
+                price_usd=p(295),
                 airline="Azores Airlines",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -449,13 +228,14 @@ def get_mock_flights(
 
     if d == "OPO":
         return [
-            # Short 2h 05m layover (125 min) — survives max_layover_hours = 4
+            # 2h 05m layover (125 min) — survives max_layover_hours=4
             _make_option(
                 flight_id=f"mock-{o}-OPO-ib-{flight_date}",
                 origin=o,
                 dest="OPO",
                 flight_date=flight_date,
-                price_usd=p(398),
+                return_date=ret,
+                price_usd=p(325),
                 airline="Iberia",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -481,13 +261,14 @@ def get_mock_flights(
                     ),
                 ],
             ),
-            # Long 4h 50m layover (290 min) — filtered out when max_layover_hours = 4
+            # 4h 50m layover (290 min) — filtered out when max_layover_hours=4
             _make_option(
                 flight_id=f"mock-{o}-OPO-lh-{flight_date}",
                 origin=o,
                 dest="OPO",
                 flight_date=flight_date,
-                price_usd=p(425),
+                return_date=ret,
+                price_usd=p(355),
                 airline="Lufthansa",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -515,15 +296,37 @@ def get_mock_flights(
             ),
         ]
 
-    if d == "FAO":
-        # Europe Hidden-City Deal: origin -> LIS -> FAO for $312 (cheaper than $385/$445 to LIS!)
+    if d == "CDG":
         return [
             _make_option(
-                flight_id=f"mock-{o}-FAO-via-LIS-{flight_date}",
+                flight_id=f"mock-{o}-CDG-af-{flight_date}",
                 origin=o,
-                dest="FAO",
+                dest="CDG",
                 flight_date=flight_date,
-                price_usd=p(312),
+                return_date=ret,
+                price_usd=p(385),
+                airline="Air France",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport="CDG",
+                        departure_time=f"{flight_date}T18:30",
+                        arrival_time=f"{flight_date}T07:25",
+                        duration_minutes=415,
+                        airline="Air France",
+                        flight_number="AF333",
+                    )
+                ],
+            ),
+            _make_option(
+                flight_id=f"mock-{o}-CDG-tp-{flight_date}",
+                origin=o,
+                dest="CDG",
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(335),
                 airline="TAP Air Portugal",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -536,19 +339,19 @@ def get_mock_flights(
                         duration_minutes=395,
                         airline="TAP Air Portugal",
                         flight_number="TP218",
-                        layover_after_minutes=120,
+                        layover_after_minutes=135,
                     ),
                     FlightLeg(
                         departure_airport="LIS",
-                        arrival_airport="FAO",
-                        departure_time=f"{flight_date}T08:50",
-                        arrival_time=f"{flight_date}T09:40",
-                        duration_minutes=50,
+                        arrival_airport="CDG",
+                        departure_time=f"{flight_date}T09:05",
+                        arrival_time=f"{flight_date}T12:35",
+                        duration_minutes=150,
                         airline="TAP Air Portugal",
-                        flight_number="TP1903",
+                        flight_number="TP432",
                     ),
                 ],
-            )
+            ),
         ]
 
     if d == "MAD":
@@ -558,7 +361,8 @@ def get_mock_flights(
                 origin=o,
                 dest="MAD",
                 flight_date=flight_date,
-                price_usd=p(430),
+                return_date=ret,
+                price_usd=p(350),
                 airline="Iberia",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -578,13 +382,13 @@ def get_mock_flights(
 
     if d == "LHR":
         return [
-            # 4h 45m layover (285 min) — filtered out when max_layover_hours = 4
             _make_option(
                 flight_id=f"mock-{o}-LHR-ba-{flight_date}",
                 origin=o,
                 dest="LHR",
                 flight_date=flight_date,
-                price_usd=p(395),
+                return_date=ret,
+                price_usd=p(345),
                 airline="British Airways",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -615,7 +419,8 @@ def get_mock_flights(
                 origin=o,
                 dest="LHR",
                 flight_date=flight_date,
-                price_usd=p(475),
+                return_date=ret,
+                price_usd=p(415),
                 airline="Virgin Atlantic",
                 cabin=cabin,
                 trip_type=trip_type,
@@ -633,11 +438,96 @@ def get_mock_flights(
             ),
         ]
 
-    # Deterministic synthetic fallback for any other route (e.g., exploratory spokes)
+    if d in {"FRA", "MUC", "BER"}:
+        city_base = {"FRA": 370, "MUC": 360, "BER": 330}[d]
+        return [
+            _make_option(
+                flight_id=f"mock-{o}-{d}-lh-{flight_date}",
+                origin=o,
+                dest=d,
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(city_base),
+                airline="Lufthansa",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport=d,
+                        departure_time=f"{flight_date}T18:10",
+                        arrival_time=f"{flight_date}T07:25",
+                        duration_minutes=435,
+                        airline="Lufthansa",
+                        flight_number="LH423",
+                    )
+                ],
+            )
+        ]
+
+    if d == "MEX":
+        return [
+            _make_option(
+                flight_id=f"mock-{o}-MEX-am-{flight_date}",
+                origin=o,
+                dest="MEX",
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(245),
+                airline="Aeroméxico",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport="MEX",
+                        departure_time=f"{flight_date}T08:15",
+                        arrival_time=f"{flight_date}T12:55",
+                        duration_minutes=340,
+                        airline="Aeroméxico",
+                        flight_number="AM409",
+                    )
+                ],
+            ),
+            _make_option(
+                flight_id=f"mock-{o}-MEX-ua-{flight_date}",
+                origin=o,
+                dest="MEX",
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(225),
+                airline="United Airlines",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport="IAH",
+                        departure_time=f"{flight_date}T06:40",
+                        arrival_time=f"{flight_date}T10:05",
+                        duration_minutes=265,
+                        airline="United Airlines",
+                        flight_number="UA1182",
+                        layover_after_minutes=115,
+                    ),
+                    FlightLeg(
+                        departure_airport="IAH",
+                        arrival_airport="MEX",
+                        departure_time=f"{flight_date}T12:00",
+                        arrival_time=f"{flight_date}T14:15",
+                        duration_minutes=135,
+                        airline="United Airlines",
+                        flight_number="UA1079",
+                    ),
+                ],
+            ),
+        ]
+
+    # Deterministic synthetic fallback for any other route
     digest = int(hashlib.md5(f"{o}-{d}-{flight_date}".encode()).hexdigest()[:6], 16)
-    base_price = 420 + (digest % 160)
+    base_price = 340 + (digest % 140)
     duration = 320 + (digest % 180)
-    return _tag_return([
+    return [
         _make_option(
             flight_id=f"mock-{o}-{d}-gen-{flight_date}",
             origin=o,
@@ -660,4 +550,4 @@ def get_mock_flights(
                 )
             ],
         )
-    ])
+    ]

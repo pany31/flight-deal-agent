@@ -2,12 +2,11 @@
 
 !!! This module is NEVER used in live mode and NEVER used as a fallback when the LLM fails. !!!
 
-It exists solely so `MOCK_MODE=true` with no OPENROUTER_API_KEY can still demo the
-starter prompts (e.g. "Best trips from BOS to Europe end of March" -> "skip France, try
-Portugal instead" -> "no layovers over 4 hours") with zero network calls.
+It exists solely so `MOCK_MODE=true` with no OPENROUTER_API_KEY can demo the starter prompts
+and run offline unit tests with zero network calls.
 
-It is intentionally minimal and English-only. Do NOT extend it to handle more phrasings or
-languages — real natural-language understanding is the LLM's job (see app/llm.py).
+It is intentionally minimal and English-only. Do NOT extend it to handle arbitrary phrasings
+or languages — real natural-language understanding is the LLM's job (see app/llm.py).
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ from app.schemas import IntentPatch, SearchState
 _MONTHS = (
     r"january|february|march|april|may|june|july|august|september|october|november|december"
 )
+_SEASONS = r"spring|summer|fall|autumn|winter"
 _ORIGIN_RE = re.compile(
     r"\b(?:from|out of|departing|leaving)\s+([a-z]{3}|[a-z]+(?:\s[a-z]+)?)\b", re.IGNORECASE
 )
@@ -43,7 +43,7 @@ def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
     excluded_chunks: list[str] = []
     for match in _EXCLUDE_RE.finditer(lower):
         chunk = match.group(1).strip()
-        if any(w in chunk for w in ("layover", "stop", "hidden")):
+        if any(w in chunk for w in ("layover", "stop")):
             continue
         excluded_chunks.append(chunk)
         for country in COUNTRY_TO_AIRPORTS:
@@ -85,13 +85,28 @@ def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
             patch.destinations = [code]
             patch.replace_destinations = switching
 
-    # Dates
+    # Dates / seasons
     if iso := re.search(r"\b\d{4}-\d{2}-\d{2}\b", text):
         patch.date_window_text = iso.group(0)
     elif dm := re.search(rf"\b(?:(?:end of|late|mid|early)\s+)?(?:{_MONTHS})\b", lower):
         patch.date_window_text = dm.group(0)
+    elif sm := re.search(rf"\b(?:(?:early|late)\s+)?(?:{_SEASONS})\b", lower):
+        patch.date_window_text = sm.group(0)
     elif "next week" in lower:
         patch.date_window_text = "next week"
+    elif "next month" in lower:
+        patch.date_window_text = "next month"
+
+    # Trip type & length
+    if any(k in lower for k in ("one-way", "one way")):
+        patch.trip_type = "one_way"
+    elif any(k in lower for k in ("round-trip", "round trip", "return flight")):
+        patch.trip_type = "round_trip"
+
+    if "for a week" in lower or "1 week" in lower:
+        patch.trip_length_days = 7
+    elif dm_days := re.search(r"\b(\d{1,2})\s*days?\b", lower):
+        patch.trip_length_days = int(dm_days.group(1))
 
     # Numeric refinements
     if lm := re.search(r"layovers?\s+(?:over|longer than|above)\s+(\d+(?:\.\d+)?)\s*h", lower):

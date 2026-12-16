@@ -24,7 +24,12 @@ def mock_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
         serpapi_api_key="",
         sqlite_cache_path=str(tmp_path / "test_cache.db"),
         cache_ttl_hours=24,
-        max_hidden_city_spokes=4,
+        max_destinations_per_turn=3,
+        daily_serpapi_limit=15,
+        daily_hard_cap=25,
+        max_live_searches_per_ip_day=3,
+        max_itineraries_per_ip_day=10,
+        vip_access_token="test-vip-secret",
     )
 
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Flight Deal Agent</title>
+  <title>Flight Deal Agent — Discovery &amp; Instant Trip Planner</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,7 +15,6 @@
     .tabular-nums {
       font-variant-numeric: tabular-nums;
     }
-    /* Subtle custom scrollbars */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -35,28 +34,31 @@
 <body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
 
   <!-- Minimalist Top Bar -->
-  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
+  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 shrink-0 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
         </svg>
       </div>
-      <div>
+      <div class="truncate">
         <h1 class="text-sm font-semibold tracking-tight text-slate-900 leading-tight">Flight Deal Agent</h1>
-        <p class="text-[11px] text-slate-500 leading-tight">Standard &amp; Hidden-City Fare Research</p>
+        <p class="text-[11px] text-slate-500 leading-tight hidden sm:block">Price-First Flight Discovery &amp; Instant Trip Planner</p>
       </div>
-      <span id="mode-badge" class="ml-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+      <span id="mode-badge" class="ml-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
         Loading...
       </span>
-      <span id="llm-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+      <span id="llm-badge" class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-pulse"></span>
         Checking LLM...
       </span>
+      <span id="vip-badge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+        VIP
+      </span>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 shrink-0">
       <button
         id="new-search-btn"
         type="button"
@@ -72,11 +74,26 @@
         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
-        <span>Agent Trace</span>
+        <span class="hidden sm:inline">Agent Trace</span>
         <span id="trace-count-pill" class="px-1.5 py-0.2 rounded-full bg-white text-slate-600 text-[10px] font-semibold tabular-nums border border-slate-200">0</span>
       </button>
     </div>
   </header>
+
+  <!-- Subtle Fallback Info Banner (shown only when circuit breaker / rate limit triggers) -->
+  <div id="fallback-banner" class="hidden shrink-0 bg-sky-50 border-b border-sky-200/80 px-4 lg:px-6 py-2">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-3 text-xs text-sky-900">
+      <div class="flex items-center gap-2">
+        <svg class="w-4 h-4 text-sky-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="fallback-banner-text"></span>
+      </div>
+      <button id="fallback-banner-close" type="button" class="text-sky-700 hover:text-sky-900 font-medium shrink-0">
+        Dismiss
+      </button>
+    </div>
+  </div>
 
   <!-- Main Workspace -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
@@ -89,13 +106,13 @@
           <!-- Empty State -->
           <section id="empty-state" class="py-12 text-center">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-xs font-medium mb-4">
-              Deterministic Price Math &amp; Hidden-City Detection
+              Price-First Flights &middot; Click Any Fare for an Instant Trip Plan
             </div>
             <h2 class="text-2xl font-semibold tracking-tight text-slate-900 mb-2">
-              Find better fares, then refine in plain English.
+              Find the best fare, then plan your whole trip in one click.
             </h2>
             <p class="text-sm text-slate-600 max-w-lg mx-auto mb-8">
-              Ask for destinations, flexible dates, or hidden-city savings. Follow up naturally with exclusions, layover caps, or budgets.
+              Defaults to 7-day Friday-to-Friday round-trips. Refine by country, layover, or budget—then click <strong>Plan This Trip &rarr;</strong> on any flight for a tailored itinerary and booking links.
             </p>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left max-w-2xl mx-auto">
@@ -104,26 +121,26 @@
                 data-prompt="Best trips from BOS to Europe end of March"
                 class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
               >
-                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Europe Multi-Turn</div>
+                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Europe Discovery</div>
                 <div class="text-xs text-slate-500 leading-relaxed">"Best trips from BOS to Europe end of March"</div>
               </button>
 
               <button
                 type="button"
-                data-prompt="Find cheap flights from BOS to Mexico City end of March"
-                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-amber-300 hover:shadow-xs transition text-left"
+                data-prompt="Find cheap flights from BOS to Portugal this summer"
+                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
               >
-                <div class="text-xs font-semibold text-slate-900 group-hover:text-amber-700 mb-1">Hidden-City Demo</div>
-                <div class="text-xs text-slate-500 leading-relaxed">"Find cheap flights from BOS to Mexico City end of March"</div>
+                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Summer Getaway</div>
+                <div class="text-xs text-slate-500 leading-relaxed">"Find cheap flights from BOS to Portugal this summer"</div>
               </button>
 
               <button
                 type="button"
-                data-prompt="Flights to Portugal end of March"
+                data-prompt="Trips to Germany for a week"
                 class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
               >
                 <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Smart Clarification</div>
-                <div class="text-xs text-slate-500 leading-relaxed">"Flights to Portugal end of March"</div>
+                <div class="text-xs text-slate-500 leading-relaxed">"Trips to Germany for a week"</div>
               </button>
             </div>
           </section>
@@ -131,7 +148,7 @@
         </div>
       </div>
 
-      <!-- Refinement Suggestions Bar (shown after first turn) -->
+      <!-- Refinement Suggestions Bar -->
       <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 lg:px-8 py-2">
         <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto">
           <span class="text-[11px] font-medium text-slate-400 shrink-0">Quick refine:</span>
@@ -141,11 +158,11 @@
           <button type="button" data-prompt="No layovers over 4 hours" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
             No layovers over 4 hours
           </button>
-          <button type="button" data-prompt="Under $400" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
-            Under $400
-          </button>
           <button type="button" data-prompt="Nonstop only" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
             Nonstop only
+          </button>
+          <button type="button" data-prompt="Show one-way fares instead" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
+            One-way fares
           </button>
         </div>
       </div>
@@ -205,10 +222,50 @@
 
   </div>
 
+  <!-- Slide-Over Instant Trip Planner Drawer -->
+  <div id="itinerary-backdrop" class="hidden fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-[1px] flex justify-end">
+    <section
+      id="itinerary-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="itinerary-title"
+      class="w-full max-w-xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+    >
+      <div class="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-white">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h2 id="itinerary-title" class="text-base font-semibold text-slate-900 truncate">Trip Planner</h2>
+            <span id="itinerary-source-badge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200"></span>
+          </div>
+          <p id="itinerary-subtitle" class="text-xs text-slate-500 mt-0.5 tabular-nums"></p>
+        </div>
+        <button
+          id="itinerary-close-btn"
+          type="button"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+          aria-label="Close trip planner"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="itinerary-body" class="flex-1 overflow-y-auto p-5 space-y-6 text-sm">
+        <!-- Populated dynamically on click -->
+      </div>
+    </section>
+  </div>
+
   <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const vipToken = (urlParams.get('vip') || '').trim();
+
     let sessionId = null;
+    let lastSearchState = {};
     let isLoading = false;
     let traceOpen = window.innerWidth >= 1024;
+    const flightRegistry = new Map();
 
     const chatContainer = document.getElementById('chat-container');
     const chatScroll = document.getElementById('chat-scroll');
@@ -225,13 +282,43 @@
     const newSearchBtn = document.getElementById('new-search-btn');
     const modeBadge = document.getElementById('mode-badge');
     const llmBadge = document.getElementById('llm-badge');
+    const vipBadge = document.getElementById('vip-badge');
+    const fallbackBanner = document.getElementById('fallback-banner');
+    const fallbackBannerText = document.getElementById('fallback-banner-text');
+    const fallbackBannerClose = document.getElementById('fallback-banner-close');
+
+    const itineraryBackdrop = document.getElementById('itinerary-backdrop');
+    const itineraryTitle = document.getElementById('itinerary-title');
+    const itinerarySubtitle = document.getElementById('itinerary-subtitle');
+    const itinerarySourceBadge = document.getElementById('itinerary-source-badge');
+    const itineraryBody = document.getElementById('itinerary-body');
+    const itineraryCloseBtn = document.getElementById('itinerary-close-btn');
+
+    function apiUrl(path) {
+      if (!vipToken) return path;
+      const sep = path.includes('?') ? '&' : '?';
+      return `${path}${sep}vip=${encodeURIComponent(vipToken)}`;
+    }
+
+    function apiHeaders(extra = {}) {
+      const headers = { ...extra };
+      if (vipToken) headers['X-VIP-Token'] = vipToken;
+      return headers;
+    }
+
+    function showFallbackBanner(notice) {
+      if (!notice) return;
+      fallbackBannerText.textContent = notice;
+      fallbackBanner.classList.remove('hidden');
+    }
+
+    fallbackBannerClose.addEventListener('click', () => {
+      fallbackBanner.classList.add('hidden');
+    });
 
     function syncTraceDrawer() {
-      if (traceOpen) {
-        traceDrawer.classList.remove('hidden');
-      } else {
-        traceDrawer.classList.add('hidden');
-      }
+      if (traceOpen) traceDrawer.classList.remove('hidden');
+      else traceDrawer.classList.add('hidden');
     }
     syncTraceDrawer();
 
@@ -242,6 +329,19 @@
     traceCloseBtn.addEventListener('click', () => {
       traceOpen = false;
       syncTraceDrawer();
+    });
+
+    function closeItineraryDrawer() {
+      itineraryBackdrop.classList.add('hidden');
+    }
+    itineraryCloseBtn.addEventListener('click', closeItineraryDrawer);
+    itineraryBackdrop.addEventListener('click', (e) => {
+      if (e.target === itineraryBackdrop) closeItineraryDrawer();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !itineraryBackdrop.classList.contains('hidden')) {
+        closeItineraryDrawer();
+      }
     });
 
     function escapeHtml(str) {
@@ -274,7 +374,7 @@
           .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
           .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[12px]">$1</code>');
 
-        if (line.trim().startsWith('- ')) {
+        if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
           if (!inList) {
             html += '<ul class="list-disc pl-5 space-y-1 my-1.5">';
             inList = true;
@@ -297,46 +397,16 @@
     }
 
     function renderFlightCard(flight) {
-      const isHC = Boolean(flight.is_hidden_city && flight.hidden_city);
-      const hc = flight.hidden_city;
+      const cardKey = `${flight.id}-${Math.random().toString(36).slice(2, 7)}`;
+      flightRegistry.set(cardKey, flight);
 
-      const routeHtml = isHC
-        ? `<span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(hc.target_hub)}</span>
-           <span class="text-slate-400 line-through font-normal text-xs ml-1.5">&rarr; ${escapeHtml(hc.ticketed_final_destination)}</span>
-           <span class="text-[11px] text-amber-700 font-medium ml-1">(skip final leg)</span>`
-        : `<span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(flight.effective_destination)}</span>`;
+      const cityLabel = flight.destination_city && flight.destination_city !== flight.destination
+        ? `<span class="text-slate-500 font-normal ml-1.5">${escapeHtml(flight.destination_city)}</span>`
+        : '';
 
       const stopBadge = flight.stops === 0
         ? `<span class="text-emerald-700 font-medium">Nonstop</span>`
         : `<span class="text-slate-600">${flight.stops} stop &middot; ${formatDuration(flight.max_layover_minutes)} layover</span>`;
-
-      const savingsBadge = isHC
-        ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
-             Save ${formatPrice(hc.savings_usd)} (${hc.savings_pct}%)
-           </span>`
-        : '';
-
-      const baselineSub = isHC
-        ? `<div class="text-[11px] text-slate-400 tabular-nums">vs ${formatPrice(hc.baseline_price_usd)} standard</div>`
-        : '';
-
-      const hcWarningBlock = isHC
-        ? `<div class="mt-3 pt-2.5 border-t border-amber-200/70 bg-amber-50/70 -mx-4 -mb-4 px-4 py-2.5 rounded-b-xl">
-             <div class="flex flex-wrap items-center gap-2 mb-1">
-               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300">
-                 &#9888; Hidden-City Fare &middot; Exit at ${escapeHtml(hc.target_hub)}
-               </span>
-               <span class="text-[11px] text-amber-800">Ticketed to ${escapeHtml(hc.ticketed_final_destination)}</span>
-             </div>
-             <div class="text-[11px] text-amber-900/90 leading-snug">
-               Carry-on only &middot; One-way only (remaining legs cancelled if skipped) &middot; Airline ToS &amp; frequent-flyer risk &middot; Visa rules apply to ${escapeHtml(hc.ticketed_final_destination)}.
-             </div>
-           </div>`
-        : '';
-
-      const borderClass = isHC
-        ? 'border-amber-300/90 hover:border-amber-400'
-        : 'border-slate-200 hover:border-slate-300';
 
       const firstFlightNum = flight.legs && flight.legs[0] && flight.legs[0].flight_number
         ? ` &middot; ${escapeHtml(flight.legs[0].flight_number)}`
@@ -347,18 +417,19 @@
         : escapeHtml(flight.date);
 
       return `
-        <article class="rounded-xl bg-white border ${borderClass} p-4 shadow-2xs transition">
+        <article class="rounded-xl bg-white border border-slate-200 hover:border-slate-300 p-4 shadow-2xs transition">
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0">
               <div class="text-sm flex flex-wrap items-center">
-                ${routeHtml}
+                <span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(flight.destination)}</span>
+                ${cityLabel}
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                 <span class="font-medium text-slate-700">${escapeHtml(flight.airline)}</span>
                 <span class="tabular-nums">${dateDisplay}${firstFlightNum}</span>
               </div>
               <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
-                <span class="text-slate-700 font-medium">${formatDuration(flight.ridden_duration_minutes)}</span>
+                <span class="text-slate-700 font-medium">${formatDuration(flight.total_duration_minutes)}</span>
                 <span class="text-slate-300">&bull;</span>
                 ${stopBadge}
                 <span class="text-slate-300">&bull;</span>
@@ -368,16 +439,186 @@
               </div>
             </div>
 
-            <div class="text-right shrink-0 flex flex-col items-end gap-1">
+            <div class="text-right shrink-0 flex flex-col items-end gap-2">
               <div class="text-xl font-semibold tracking-tight text-slate-900 tabular-nums">${formatPrice(flight.price_usd)}</div>
-              ${savingsBadge}
-              ${baselineSub}
+              <button
+                type="button"
+                data-plan-key="${escapeHtml(cardKey)}"
+                class="plan-trip-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition"
+              >
+                <span>Plan This Trip</span>
+                <span aria-hidden="true">&rarr;</span>
+              </button>
             </div>
           </div>
-          ${hcWarningBlock}
         </article>
       `;
     }
+
+    function renderBookingGroup(title, links) {
+      if (!links || !links.length) return '';
+      return `
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">${escapeHtml(title)}</div>
+          <div class="flex flex-wrap gap-2">
+            ${links.map(link => `
+              <a
+                href="${escapeHtml(link.url)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
+              >
+                <span>${escapeHtml(link.label)}</span>
+                <svg class="w-3 h-3 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                </svg>
+              </a>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    async function openItineraryForFlight(flight) {
+      const city = flight.destination_city || flight.destination;
+      const rangeText = flight.return_date
+        ? `${flight.date} → ${flight.return_date}`
+        : `${flight.date} (7-day plan)`;
+
+      itineraryTitle.textContent = `${city} (${flight.destination})`;
+      itinerarySubtitle.textContent = rangeText;
+      itinerarySourceBadge.classList.add('hidden');
+      itineraryBackdrop.classList.remove('hidden');
+
+      itineraryBody.innerHTML = `
+        <div class="py-12 flex flex-col items-center justify-center text-center gap-3">
+          <div class="w-8 h-8 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin"></div>
+          <div>
+            <div class="text-sm font-medium text-slate-800">Crafting your ${escapeHtml(city)} itinerary...</div>
+            <div class="text-xs text-slate-400 mt-0.5">Checking neighborhoods, day-by-day pacing, and rail day trips</div>
+          </div>
+        </div>
+      `;
+
+      try {
+        const res = await fetch(apiUrl('/itinerary'), {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            destination_city: city,
+            destination_airport: flight.destination,
+            start_date: flight.date,
+            end_date: flight.return_date,
+            user_preferences: {
+              cabin: lastSearchState.cabin || flight.cabin,
+              trip_type: lastSearchState.trip_type || flight.trip_type,
+              max_price_usd: lastSearchState.max_price_usd || null,
+            },
+          }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          itineraryBody.innerHTML = `
+            <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-800">
+              <div class="font-semibold mb-1">Couldn't load itinerary</div>
+              <div>${escapeHtml(data.detail || 'Unexpected server error')}</div>
+            </div>
+          `;
+          return;
+        }
+
+        if (data.fallback_notice) {
+          showFallbackBanner(data.fallback_notice);
+        }
+
+        itinerarySubtitle.textContent = `${data.start_date} → ${data.end_date} · ${data.num_days} days`;
+        const badgeText = data.cached ? 'Cached' : (data.source === 'openrouter' ? 'AI Planned' : 'Curated Demo');
+        itinerarySourceBadge.textContent = badgeText;
+        itinerarySourceBadge.classList.remove('hidden');
+
+        const plan = data.itinerary;
+        const links = data.booking_links;
+
+        const daysHtml = (plan.daily_plan || []).map(d => `
+          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+            <div class="flex items-center gap-2 mb-1.5">
+              <span class="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-semibold tabular-nums">Day ${d.day}</span>
+              <h4 class="font-semibold text-slate-900 text-sm">${escapeHtml(d.title)}</h4>
+            </div>
+            <ul class="list-disc pl-5 space-y-1 text-xs text-slate-600 leading-relaxed">
+              ${(d.highlights || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}
+            </ul>
+          </div>
+        `).join('');
+
+        const trainsHtml = (plan.train_day_trips || []).map(t => `
+          <div class="rounded-xl border border-slate-200 bg-white p-3">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="font-semibold text-slate-900 text-xs">${escapeHtml(t.city)}</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium tabular-nums">${escapeHtml(t.travel_time)}</span>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(t.why_go)}</p>
+          </div>
+        `).join('');
+
+        const hoodsHtml = (plan.recommended_neighborhoods || []).map(n => `
+          <div class="rounded-xl border border-slate-200 bg-white p-3">
+            <div class="flex flex-wrap items-center gap-2 mb-1">
+              <span class="font-semibold text-slate-900 text-xs">${escapeHtml(n.name)}</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">${escapeHtml(n.vibe)}</span>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(n.why_stay)}</p>
+          </div>
+        `).join('');
+
+        itineraryBody.innerHTML = `
+          <div class="rounded-xl bg-blue-50/60 border border-blue-100 p-4 text-slate-800 leading-relaxed text-sm">
+            ${escapeHtml(plan.trip_summary)}
+          </div>
+
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Book Stays, Trains &amp; Essentials</h3>
+            ${renderBookingGroup('Book Direct (Hotels)', links.book_direct)}
+            ${renderBookingGroup('More Stays (Boutique & Rentals)', links.more_stays)}
+            ${renderBookingGroup('Trains, Tours & Essentials', links.trains_and_tours)}
+          </div>
+
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Day-by-Day Plan</h3>
+            <div class="space-y-2.5">${daysHtml}</div>
+          </div>
+
+          ${trainsHtml ? `
+            <div>
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Easy Train Day Trips</h3>
+              <div class="grid grid-cols-1 gap-2.5">${trainsHtml}</div>
+            </div>
+          ` : ''}
+
+          ${hoodsHtml ? `
+            <div>
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Where to Stay</h3>
+              <div class="grid grid-cols-1 gap-2.5">${hoodsHtml}</div>
+            </div>
+          ` : ''}
+        `;
+      } catch (err) {
+        itineraryBody.innerHTML = `
+          <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-800">
+            Network error contacting /itinerary: ${escapeHtml(err.message)}
+          </div>
+        `;
+      }
+    }
+
+    chatContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.plan-trip-btn');
+      if (!btn) return;
+      const key = btn.getAttribute('data-plan-key');
+      const flight = flightRegistry.get(key);
+      if (flight) openItineraryForFlight(flight);
+    });
 
     function appendUserBubble(text) {
       emptyState.classList.add('hidden');
@@ -398,7 +639,7 @@
       el.className = 'flex items-center gap-2 text-xs text-slate-500 pl-1';
       el.innerHTML = `
         <span class="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-        <span>Searching routes &amp; checking hidden-city fares...</span>
+        <span>Searching best flight deals...</span>
       `;
       chatContainer.appendChild(el);
       chatScroll.scrollTop = chatScroll.scrollHeight;
@@ -419,7 +660,7 @@
 
       const warningNotice = (!llmDown && errors.length)
         ? `<div class="mt-2.5 pt-2 border-t border-amber-200 text-[11px] text-amber-800">
-             &#9888; ${errors.length} warning${errors.length > 1 ? 's' : ''} on this turn (e.g. backup model or search budget). See Agent Trace.
+             &#9888; ${errors.length} warning${errors.length > 1 ? 's' : ''} on this turn. See Agent Trace.
            </div>`
         : '';
 
@@ -546,6 +787,7 @@
           </div>
           ${notesHtml}
         </div>
+
         <div>
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Active SearchState</h3>
           <div class="flex flex-wrap gap-1.5">
@@ -561,22 +803,18 @@
 
         <div>
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Deterministic Funnel</h3>
-          <div class="grid grid-cols-2 gap-2 tabular-nums">
+          <div class="grid grid-cols-3 gap-2 tabular-nums">
             <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
               <div class="text-[11px] text-slate-400">Fetched</div>
               <div class="text-base font-semibold text-slate-900">${trace.flights_fetched}</div>
             </div>
             <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
-              <div class="text-[11px] text-slate-400">Filtered Out</div>
+              <div class="text-[11px] text-slate-400">Filtered</div>
               <div class="text-base font-semibold text-slate-900">${trace.flights_filtered_out}</div>
             </div>
             <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
               <div class="text-[11px] text-slate-400">Shown</div>
               <div class="text-base font-semibold text-slate-900">${flightsCount}</div>
-            </div>
-            <div class="rounded-lg bg-amber-50/70 border border-amber-200 p-2.5">
-              <div class="text-[11px] text-amber-700">Hidden-City Deals</div>
-              <div class="text-base font-semibold text-amber-900">${trace.hidden_city_deals_found}</div>
             </div>
           </div>
           ${reasonsHtml}
@@ -590,7 +828,7 @@
         <div>
           <div class="flex items-center justify-between mb-2">
             <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tools &amp; Cache Log</h3>
-            <span class="text-[10px] font-mono text-slate-400">${escapeHtml(trace.mode)} &middot; API calls ${trace.flight_api_calls ?? 0}${trace.flight_api_budget_skipped ? ` &middot; skipped ${trace.flight_api_budget_skipped}` : ''}</span>
+            <span class="text-[10px] font-mono text-slate-400">${escapeHtml(trace.mode)} &middot; calls ${trace.flight_api_calls ?? 0}${trace.flight_api_budget_skipped ? ` &middot; skipped ${trace.flight_api_budget_skipped}` : ''}</span>
           </div>
           ${toolsHtml}
         </div>
@@ -608,9 +846,9 @@
       const loader = appendLoadingBubble();
 
       try {
-        const res = await fetch('/chat', {
+        const res = await fetch(apiUrl('/chat'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ session_id: sessionId, message: trimmed }),
         });
         const data = await res.json();
@@ -624,6 +862,8 @@
           });
         } else {
           sessionId = data.session_id;
+          lastSearchState = data.search_state || {};
+          if (data.fallback_notice) showFallbackBanner(data.fallback_notice);
           appendAgentTurn(data);
           renderTrace(data.search_state, data.debug_trace, (data.flights || []).length);
           refinementBar.classList.remove('hidden');
@@ -654,26 +894,23 @@
     newSearchBtn.addEventListener('click', async () => {
       if (sessionId) {
         try {
-          await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+          await fetch(apiUrl(`/sessions/${encodeURIComponent(sessionId)}`), {
+            method: 'DELETE',
+            headers: apiHeaders(),
+          });
         } catch (_) {}
       }
       sessionId = null;
+      lastSearchState = {};
+      flightRegistry.clear();
+      fallbackBanner.classList.add('hidden');
+      closeItineraryDrawer();
       chatContainer.innerHTML = '';
       chatContainer.appendChild(emptyState);
       emptyState.classList.remove('hidden');
       refinementBar.classList.add('hidden');
       traceCountPill.textContent = '0';
       traceContent.innerHTML = `
-        ${errorsHtml}
-
-        <div>
-          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Language Model</h3>
-          <div class="rounded-lg border p-2.5 ${llmStyle}">
-            <div class="font-semibold">${escapeHtml(llmLabel)}</div>
-            <div class="font-mono text-[11px] opacity-80 break-all">${escapeHtml(trace.llm_model_used || '—')}</div>
-          </div>
-          ${notesHtml}
-        </div>
         <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
           Send a message to inspect <code class="font-mono text-slate-500">SearchState</code>, defaults assumed, and SerpApi / cache calls.
         </div>
@@ -681,8 +918,8 @@
       chatInput.focus();
     });
 
-    // Check /health on boot: data mode + a REAL LLM ping (cached server-side for 5 minutes)
-    fetch('/health?check_llm=true')
+    // Check /health on boot: data mode + real LLM ping + VIP status
+    fetch(apiUrl('/health?check_llm=true'), { headers: apiHeaders() })
       .then((r) => r.json())
       .then((info) => {
         if (info.mock_mode) {
@@ -690,18 +927,19 @@
         } else {
           modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
         }
+        if (info.vip_active) {
+          vipBadge.classList.remove('hidden');
+        }
         const check = info.llm_check || {};
         if (info.llm_mode === 'offline_demo') {
-          llmBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200';
+          llmBadge.className = 'hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0';
           llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> OFFLINE DEMO PARSER`;
-          llmBadge.title = 'No OPENROUTER_API_KEY: minimal English-only demo parser (MOCK_MODE only).';
         } else if (check.ok) {
           const warn = (check.warnings || []).length > 0;
-          llmBadge.className = `inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${warn ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`;
+          llmBadge.className = `hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${warn ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`;
           llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${warn ? 'bg-amber-500' : 'bg-emerald-500'}"></span> LLM: ${escapeHtml(check.model || info.model)}${warn ? ' (backup)' : ''}`;
-          llmBadge.title = warn ? check.warnings.join('\n') : 'Live LLM ping succeeded.';
         } else {
-          llmBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-300';
+          llmBadge.className = 'hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-300 shrink-0';
           llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> LLM ERROR`;
           llmBadge.title = check.error || 'LLM unavailable';
         }

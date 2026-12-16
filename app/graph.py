@@ -1,8 +1,8 @@
-"""4-node LangGraph 1.x workflow for Flight Deal Agent.
+"""4-node LangGraph 1.x workflow for Price-First Flight Discovery Agent.
 
 Flow:
-    START -> parse_intent -> respond                (LLM unavailable, or clarification needed)
-                          -> fetch_flights -> rank_and_hidden_city -> respond -> END
+    START -> parse_intent -> respond          (LLM unavailable, or clarification needed)
+                          -> fetch_flights -> rank_flights -> respond -> END
 """
 
 from __future__ import annotations
@@ -14,16 +14,15 @@ from langgraph.graph import END, START, StateGraph
 from app.cache import SQLiteFlightCache
 from app.config import Settings
 from app.flights_client import FlightClient
-from app.hidden_city import (
-    evaluate_and_rank_flights,
-    get_excluded_airport_set,
-    get_spokes_for_hub,
+from app.llm import extract_intent, llm_unavailable_message, synthesize_response
+from app.ranking import (
     merge_intent_patch,
+    rank_flights,
     resolve_destinations,
     sanitize_intent_patch,
 )
-from app.llm import extract_intent, llm_unavailable_message, synthesize_response
 from app.schemas import DebugTrace, FlightOption, IntentPatch, SearchState
+from app.usage import UsageTracker
 
 NETWORK_EVENT_PREFIXES = ("serpapi_fetch", "serpapi_error", "mock_fetch")
 
@@ -32,14 +31,16 @@ class AgentGraphState(TypedDict, total=False):
     """Typed state passed between the 4 LangGraph nodes."""
 
     user_message: str
+    client_ip: str
+    is_vip: bool
     search_state: SearchState
     intent_patch: IntentPatch
     llm_failed: bool
     needs_clarification: bool
     clarification_question: str | None
-    standard_flights: list[FlightOption]
-    spoke_flights_by_hub: dict[str, list[FlightOption]]
+    fetched_flights: list[FlightOption]
     ranked_flights: list[FlightOption]
+    fallback_notice: str | None
     answer: str
     debug_trace: DebugTrace
 
@@ -48,10 +49,12 @@ def _build_clarification_question(
     state: SearchState,
     llm_question: str | None,
     previously_asked: str | None,
+    *,
+    max_destinations: int = 3,
 ) -> str | None:
     """Python decides IF a question is needed (<=1, only when blocked); the LLM may phrase it."""
     has_origin = bool(state.origin)
-    resolved_dests = resolve_destinations(state)
+    resolved_dests = resolve_destinations(state, max_destinations=max_destinations)
     has_dest = bool(resolved_dests or state.destination_region)
     if has_origin and has_dest:
         return None
@@ -63,7 +66,7 @@ def _build_clarification_question(
     if not has_origin and not has_dest:
         return (
             f"{still}Which departure airport/city are you flying from, and where would you like "
-            "to go (e.g., \"BOS to Europe end of March\" or \"BOS to Mexico City\")?"
+            'to go (e.g., "BOS to Europe end of March" or "BOS to Lisbon")?'
         )
     if not has_origin:
         target = state.destination_region or ", ".join(resolved_dests)
@@ -74,7 +77,7 @@ def _build_clarification_question(
         )
     return (
         f"{still}Got it—departing from **{state.origin}**. "
-        "Where would you like to fly (a city, country, or region like Europe or Mexico)?"
+        "Where would you like to fly (a city, country, or region like Europe or Portugal)?"
     )
 
 
@@ -83,18 +86,23 @@ def build_flight_agent_graph(
     *,
     flight_client: FlightClient | None = None,
     cache: SQLiteFlightCache | None = None,
+    usage_tracker: UsageTracker | None = None,
     llm: Any | None = None,
 ) -> Any:
-    """Compile and return the 4-node LangGraph 1.x workflow.
-
-    ``llm`` lets tests inject a scripted chat model (no network); production uses OpenRouter.
-    """
-    client = flight_client or FlightClient(settings=settings, cache=cache)
+    """Compile and return the 4-node LangGraph 1.x workflow."""
+    shared_cache = cache or SQLiteFlightCache(
+        db_path=settings.sqlite_cache_path,
+        ttl_hours=settings.cache_ttl_hours,
+        itinerary_ttl_hours=settings.itinerary_cache_ttl_hours,
+    )
+    client = flight_client or FlightClient(settings=settings, cache=shared_cache)
+    usage = usage_tracker or UsageTracker(db_path=settings.sqlite_cache_path)
 
     def parse_intent_node(graph_state: AgentGraphState) -> dict[str, Any]:
         prev_state = graph_state.get("search_state") or SearchState()
         user_message = graph_state["user_message"]
-        trace = DebugTrace(mode="mock" if settings.mock_mode else "live")
+        is_vip = bool(graph_state.get("is_vip", False))
+        trace = DebugTrace(mode="mock" if settings.mock_mode else "live", vip_active=is_vip)
 
         outcome = extract_intent(user_message, prev_state, settings, llm=llm)
         trace.llm_mode = outcome.mode
@@ -102,7 +110,6 @@ def build_flight_agent_graph(
         trace.errors.extend(outcome.errors)
 
         if outcome.patch is None:
-            # No LLM available: do NOT guess. Keep prior state untouched and report honestly.
             return {
                 "search_state": prev_state,
                 "llm_failed": True,
@@ -113,13 +120,19 @@ def build_flight_agent_graph(
         patch, notes = sanitize_intent_patch(outcome.patch, prev_state)
         trace.validation_notes.extend(notes)
 
-        updated_state = merge_intent_patch(prev_state, patch)
-        updated_state.destinations = resolve_destinations(updated_state)
+        updated_state = merge_intent_patch(
+            prev_state,
+            patch,
+            max_destinations=settings.max_destinations_per_turn,
+        )
         trace.assumed_defaults = list(updated_state.assumed_defaults)
 
         llm_question = patch.clarifying_question if outcome.mode == "openrouter" else None
         clarification = _build_clarification_question(
-            updated_state, llm_question, prev_state.pending_clarification
+            updated_state,
+            llm_question,
+            prev_state.pending_clarification,
+            max_destinations=settings.max_destinations_per_turn,
         )
         updated_state.pending_clarification = clarification
 
@@ -135,18 +148,47 @@ def build_flight_agent_graph(
     def fetch_flights_node(graph_state: AgentGraphState) -> dict[str, Any]:
         state = graph_state["search_state"]
         trace = graph_state["debug_trace"].model_copy(deep=True)
+        client_ip = graph_state.get("client_ip", "127.0.0.1")
+        is_vip = bool(graph_state.get("is_vip", False))
         origin = state.origin or ""
-        targets = resolve_destinations(state)
+        targets = resolve_destinations(
+            state, max_destinations=settings.max_destinations_per_turn
+        )
         dates = state.candidate_dates[:2]
-        excluded = get_excluded_airport_set(state)
-        budget = max(0, settings.max_serpapi_calls_per_turn)
+        turn_budget = max(0, settings.max_serpapi_calls_per_turn)
 
-        query_cache_in_turn: dict[tuple[str, str, str], list[FlightOption]] = {}
+        planned_queries = [(origin, dest, dt) for dest in targets for dt in dates]
 
-        def _fetch_once(o: str, d: str, dt: str) -> list[FlightOption]:
+        # All-or-nothing live quota pre-check: never mix live and mock flights in one turn.
+        force_mock = False
+        fallback_notice: str | None = None
+        if not settings.mock_mode and planned_queries:
+            uncached_needed = client.count_uncached_lookups(
+                planned_queries,
+                trip_type=state.trip_type,
+                return_date=state.return_date,
+                cabin=state.cabin,
+            )
+            allowed, notice = usage.check_live_search_allowance(
+                client_ip,
+                uncached_needed,
+                is_vip=is_vip,
+                settings=settings,
+            )
+            if not allowed:
+                force_mock = True
+                fallback_notice = notice
+                trace.mode = "mock"
+
+        fetched_flights: list[FlightOption] = []
+        live_serpapi_calls_made = 0
+        seen: set[tuple[str, str, str]] = set()
+
+        for o, d, dt in planned_queries:
             q_key = (o, d, dt)
-            if q_key in query_cache_in_turn:
-                return query_cache_in_turn[q_key]
+            if q_key in seen:
+                continue
+            seen.add(q_key)
             flights, event, err = client.search_flights(
                 o,
                 d,
@@ -154,76 +196,49 @@ def build_flight_agent_graph(
                 trip_type=state.trip_type,
                 return_date=state.return_date,
                 cabin=state.cabin,
-                allow_network=trace.flight_api_calls < budget,
+                allow_network=trace.flight_api_calls < turn_budget,
+                force_mock=force_mock,
             )
             trace.tools_called.append(event)
             if event.startswith(NETWORK_EVENT_PREFIXES):
                 trace.flight_api_calls += 1
+            if event.startswith("serpapi_fetch") or event.startswith("serpapi_error"):
+                live_serpapi_calls_made += 1
             elif event.startswith("budget_skipped"):
                 trace.flight_api_budget_skipped += 1
             if err:
                 trace.errors.append(err)
-            query_cache_in_turn[q_key] = flights
-            return flights
+            fetched_flights.extend(flights)
 
-        # 1. Standard fares first (highest value per call)
-        standard_flights: list[FlightOption] = []
-        for dest in targets:
-            for flight_date in dates:
-                standard_flights.extend(_fetch_once(origin, dest, flight_date))
-
-        # 2. Hidden-city spokes (one-way ONLY — skipping an outbound leg on a round-trip
-        #    cancels the return ticket, so never query hidden-city spokes on round-trip).
-        spoke_flights_by_hub: dict[str, list[FlightOption]] = {}
-        if state.include_hidden_city and state.trip_type == "one_way":
-            spokes_by_hub = {
-                hub: get_spokes_for_hub(
-                    hub,
-                    max_spokes=settings.max_hidden_city_spokes,
-                    excluded_airports=excluded | {origin},
-                )
-                for hub in targets
-            }
-            max_len = max((len(s) for s in spokes_by_hub.values()), default=0)
-            for idx in range(max_len):
-                for hub, spokes in spokes_by_hub.items():
-                    if idx >= len(spokes):
-                        continue
-                    for flight_date in dates:
-                        found = _fetch_once(origin, spokes[idx], flight_date)
-                        if found:
-                            spoke_flights_by_hub.setdefault(hub, []).extend(found)
+        # Record live usage ONLY if at least 1 real SerpApi call occurred (cached turns are free!)
+        if not settings.mock_mode and not force_mock and live_serpapi_calls_made > 0:
+            usage.record_live_search(client_ip, live_serpapi_calls_made, is_vip=is_vip)
 
         if trace.flight_api_budget_skipped:
             trace.errors.append(
-                f"SerpApi budget reached ({budget} lookups this turn); skipped "
-                f"{trace.flight_api_budget_skipped} lower-priority hidden-city lookups."
+                f"Per-turn lookup budget reached ({turn_budget} lookups); skipped "
+                f"{trace.flight_api_budget_skipped} extra lookups."
             )
 
-        trace.flights_fetched = len(standard_flights) + sum(
-            len(v) for v in spoke_flights_by_hub.values()
-        )
+        trace.flights_fetched = len(fetched_flights)
         return {
-            "standard_flights": standard_flights,
-            "spoke_flights_by_hub": spoke_flights_by_hub,
+            "fetched_flights": fetched_flights,
+            "fallback_notice": fallback_notice,
             "debug_trace": trace,
         }
 
-    def rank_and_hidden_city_node(graph_state: AgentGraphState) -> dict[str, Any]:
+    def rank_flights_node(graph_state: AgentGraphState) -> dict[str, Any]:
         state = graph_state["search_state"]
         trace = graph_state["debug_trace"].model_copy(deep=True)
 
-        ranked, filter_reasons, hc_eval, hc_found = evaluate_and_rank_flights(
+        ranked, filter_reasons = rank_flights(
             state=state,
-            standard_flights=graph_state.get("standard_flights", []),
-            spoke_flights_by_hub=graph_state.get("spoke_flights_by_hub", {}),
+            flights=graph_state.get("fetched_flights", []),
             max_results=settings.max_results_returned,
         )
 
         trace.filter_reasons = filter_reasons
         trace.flights_filtered_out = sum(filter_reasons.values())
-        trace.hidden_city_candidates_evaluated = hc_eval
-        trace.hidden_city_deals_found = hc_found
         return {"ranked_flights": ranked, "debug_trace": trace}
 
     def respond_node(graph_state: AgentGraphState) -> dict[str, Any]:
@@ -260,7 +275,7 @@ def build_flight_agent_graph(
     builder: StateGraph[AgentGraphState] = StateGraph(AgentGraphState)
     builder.add_node("parse_intent", parse_intent_node)
     builder.add_node("fetch_flights", fetch_flights_node)
-    builder.add_node("rank_and_hidden_city", rank_and_hidden_city_node)
+    builder.add_node("rank_flights", rank_flights_node)
     builder.add_node("respond", respond_node)
 
     builder.add_edge(START, "parse_intent")
@@ -269,8 +284,8 @@ def build_flight_agent_graph(
         route_after_parse,
         {"respond": "respond", "fetch_flights": "fetch_flights"},
     )
-    builder.add_edge("fetch_flights", "rank_and_hidden_city")
-    builder.add_edge("rank_and_hidden_city", "respond")
+    builder.add_edge("fetch_flights", "rank_flights")
+    builder.add_edge("rank_flights", "respond")
     builder.add_edge("respond", END)
 
     return builder.compile()

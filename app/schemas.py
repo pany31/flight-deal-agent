@@ -1,8 +1,8 @@
-"""Pydantic v2 domain models, state schemas, and API contracts."""
+"""Pydantic v2 domain models, state schemas, itinerary models, and API contracts."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,37 +20,23 @@ class FlightLeg(BaseModel):
     layover_after_minutes: int = 0
 
 
-class HiddenCityMeta(BaseModel):
-    """Deterministic metadata and mandatory risk warnings for hidden-city fares."""
-
-    target_hub: str
-    ticketed_final_destination: str
-    baseline_price_usd: float
-    savings_usd: float
-    savings_pct: float
-    risk_warnings: list[str] = Field(default_factory=list)
-
-
 class FlightOption(BaseModel):
-    """A normalized flight itinerary (standard or hidden-city)."""
+    """A normalized standard flight itinerary."""
 
     id: str
     origin: str
-    effective_destination: str
-    ticketed_destination: str
+    destination: str
+    destination_city: str = ""
     date: str
     return_date: str | None = None
     price_usd: float
     airline: str
     total_duration_minutes: int
-    ridden_duration_minutes: int
     stops: int
     max_layover_minutes: int
     cabin: str = "economy"
-    trip_type: str = "one_way"
+    trip_type: str = "round_trip"
     legs: list[FlightLeg] = Field(default_factory=list)
-    is_hidden_city: bool = False
-    hidden_city: HiddenCityMeta | None = None
 
 
 class SearchState(BaseModel):
@@ -65,12 +51,11 @@ class SearchState(BaseModel):
     candidate_dates: list[str] = Field(default_factory=list)
     return_date: str | None = None
     trip_length_days: int | None = None
-    trip_type: Literal["one_way", "round_trip"] = "one_way"
+    trip_type: Literal["one_way", "round_trip"] = "round_trip"
     cabin: Literal["economy", "premium_economy", "business", "first"] = "economy"
     max_layover_hours: float | None = None
     max_stops: int | None = None
     max_price_usd: int | None = None
-    include_hidden_city: bool = True
     assumed_defaults: list[str] = Field(default_factory=list)
     # The single clarifying question asked last turn (None if no question is pending).
     pending_clarification: str | None = None
@@ -115,8 +100,7 @@ class IntentPatch(BaseModel):
         default=None,
         description=(
             "Concrete future departure date as ISO YYYY-MM-DD resolved relative to `today` "
-            "(e.g. 'summer' -> next July 15, 'Thanksgiving' -> next late Nov, 'in 2 months'). "
-            "Leave null if the user did not mention any date or season."
+            "(e.g. 'summer' -> next mid-July Friday). Leave null if no date/season mentioned."
         ),
     )
     return_date: str | None = Field(
@@ -128,7 +112,7 @@ class IntentPatch(BaseModel):
     )
     return_date_text: str | None = Field(
         default=None,
-        description="Return date phrase in English if explicitly given (e.g. '2026-04-04').",
+        description="Return date phrase in English if explicitly given (e.g. '2027-04-04').",
     )
     trip_length_days: int | None = Field(
         default=None,
@@ -141,7 +125,6 @@ class IntentPatch(BaseModel):
     )
     max_stops: int | None = Field(default=None, description="Maximum stops (nonstop = 0).")
     max_price_usd: int | None = Field(default=None, description="Maximum price in USD.")
-    include_hidden_city: bool | None = None
     clarifying_question: str | None = Field(
         default=None,
         description=(
@@ -155,9 +138,6 @@ class DebugTrace(BaseModel):
     """Structured execution telemetry returned alongside every /chat response."""
 
     mode: Literal["mock", "live"] = "mock"
-    # openrouter   = LLM parsed the message (the only parser allowed in live mode)
-    # offline_demo = keyless MOCK_MODE demo parser (app/offline_parser.py)
-    # unavailable  = no LLM could be reached; nothing was searched
     llm_mode: Literal["openrouter", "offline_demo", "unavailable"] = "offline_demo"
     llm_model_used: str | None = None
     tools_called: list[str] = Field(default_factory=list)
@@ -168,8 +148,7 @@ class DebugTrace(BaseModel):
     flights_fetched: int = 0
     flights_filtered_out: int = 0
     filter_reasons: dict[str, int] = Field(default_factory=dict)
-    hidden_city_candidates_evaluated: int = 0
-    hidden_city_deals_found: int = 0
+    vip_active: bool = False
     errors: list[str] = Field(default_factory=list)
 
 
@@ -188,4 +167,86 @@ class ChatResponse(BaseModel):
     needs_clarification: bool = False
     search_state: SearchState
     flights: list[FlightOption] = Field(default_factory=list)
+    fallback_notice: str | None = None
     debug_trace: DebugTrace
+
+
+# ---------------------------------------------------------------------------
+# Lazy-Loaded Click-to-Itinerary & Affiliate Deep-Link Schemas
+# ---------------------------------------------------------------------------
+
+
+class DayPlan(BaseModel):
+    """Single day entry in a structured trip itinerary."""
+
+    day: int
+    title: str
+    highlights: list[str] = Field(default_factory=list)
+
+
+class TrainDayTrip(BaseModel):
+    """Realistic nearby city reachable by train."""
+
+    city: str
+    travel_time: str
+    why_go: str
+
+
+class NeighborhoodRecommendation(BaseModel):
+    """Recommended area to stay in the destination city."""
+
+    name: str
+    vibe: str
+    why_stay: str
+
+
+class ItineraryPlan(BaseModel):
+    """Structured LLM itinerary output (no URLs — links are built in deterministic Python)."""
+
+    trip_summary: str
+    daily_plan: list[DayPlan] = Field(default_factory=list)
+    train_day_trips: list[TrainDayTrip] = Field(default_factory=list)
+    recommended_neighborhoods: list[NeighborhoodRecommendation] = Field(default_factory=list)
+
+
+class BookingLink(BaseModel):
+    """Single deterministic booking / travel deep link."""
+
+    provider: str
+    label: str
+    url: str
+    has_affiliate: bool = False
+
+
+class BookingLinkGroups(BaseModel):
+    """Grouped booking deep links returned alongside /itinerary."""
+
+    book_direct: list[BookingLink] = Field(default_factory=list)
+    more_stays: list[BookingLink] = Field(default_factory=list)
+    trains_and_tours: list[BookingLink] = Field(default_factory=list)
+
+
+class ItineraryRequest(BaseModel):
+    """Incoming payload for POST /itinerary (triggered on flight card click)."""
+
+    destination_city: str = Field(..., min_length=1, max_length=120)
+    destination_airport: str = Field(..., min_length=3, max_length=3)
+    start_date: str
+    end_date: str | None = None
+    user_preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+class ItineraryResponse(BaseModel):
+    """Structured response payload for POST /itinerary."""
+
+    destination_city: str
+    destination_airport: str
+    start_date: str
+    end_date: str
+    num_days: int
+    travel_month: int
+    cached: bool = False
+    source: Literal["openrouter", "mock", "cache"] = "mock"
+    itinerary: ItineraryPlan
+    booking_links: BookingLinkGroups
+    fallback_notice: str | None = None
