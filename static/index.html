@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flight Deal Agent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Subtle custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
+
+  <!-- Minimalist Top Bar -->
+  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm font-semibold tracking-tight text-slate-900 leading-tight">Flight Deal Agent</h1>
+        <p class="text-[11px] text-slate-500 leading-tight">Standard &amp; Hidden-City Fare Research</p>
+      </div>
+      <span id="mode-badge" class="ml-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        Loading...
+      </span>
+      <span id="llm-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+        <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-pulse"></span>
+        Checking LLM...
+      </span>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button
+        id="new-search-btn"
+        type="button"
+        class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition"
+      >
+        New Search
+      </button>
+      <button
+        id="trace-toggle-btn"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition"
+      >
+        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <span>Agent Trace</span>
+        <span id="trace-count-pill" class="px-1.5 py-0.2 rounded-full bg-white text-slate-600 text-[10px] font-semibold tabular-nums border border-slate-200">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- Chat Column (Left / Center) -->
+    <main class="flex-1 flex flex-col min-w-0">
+      <div id="chat-scroll" class="flex-1 overflow-y-auto px-4 lg:px-8 py-6">
+        <div id="chat-container" class="max-w-3xl mx-auto space-y-5">
+
+          <!-- Empty State -->
+          <section id="empty-state" class="py-12 text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-xs font-medium mb-4">
+              Deterministic Price Math &amp; Hidden-City Detection
+            </div>
+            <h2 class="text-2xl font-semibold tracking-tight text-slate-900 mb-2">
+              Find better fares, then refine in plain English.
+            </h2>
+            <p class="text-sm text-slate-600 max-w-lg mx-auto mb-8">
+              Ask for destinations, flexible dates, or hidden-city savings. Follow up naturally with exclusions, layover caps, or budgets.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left max-w-2xl mx-auto">
+              <button
+                type="button"
+                data-prompt="Best trips from BOS to Europe end of March"
+                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
+              >
+                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Europe Multi-Turn</div>
+                <div class="text-xs text-slate-500 leading-relaxed">"Best trips from BOS to Europe end of March"</div>
+              </button>
+
+              <button
+                type="button"
+                data-prompt="Find cheap flights from BOS to Mexico City end of March"
+                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-amber-300 hover:shadow-xs transition text-left"
+              >
+                <div class="text-xs font-semibold text-slate-900 group-hover:text-amber-700 mb-1">Hidden-City Demo</div>
+                <div class="text-xs text-slate-500 leading-relaxed">"Find cheap flights from BOS to Mexico City end of March"</div>
+              </button>
+
+              <button
+                type="button"
+                data-prompt="Flights to Portugal end of March"
+                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
+              >
+                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Smart Clarification</div>
+                <div class="text-xs text-slate-500 leading-relaxed">"Flights to Portugal end of March"</div>
+              </button>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+      <!-- Refinement Suggestions Bar (shown after first turn) -->
+      <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 lg:px-8 py-2">
+        <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto">
+          <span class="text-[11px] font-medium text-slate-400 shrink-0">Quick refine:</span>
+          <button type="button" data-prompt="Skip France, try Portugal instead" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
+            Skip France, try Portugal instead
+          </button>
+          <button type="button" data-prompt="No layovers over 4 hours" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
+            No layovers over 4 hours
+          </button>
+          <button type="button" data-prompt="Under $400" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
+            Under $400
+          </button>
+          <button type="button" data-prompt="Nonstop only" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
+            Nonstop only
+          </button>
+        </div>
+      </div>
+
+      <!-- Sticky Bottom Composer -->
+      <div class="shrink-0 bg-white border-t border-slate-200 px-4 lg:px-8 py-3.5">
+        <form id="chat-form" class="max-w-3xl mx-auto flex items-center gap-2.5">
+          <input
+            id="chat-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Ask about flights or refine (e.g., 'skip France, try Portugal instead')..."
+            class="flex-1 h-11 px-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition"
+          />
+          <button
+            id="send-btn"
+            type="submit"
+            class="h-11 px-5 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition inline-flex items-center gap-2"
+          >
+            <span>Send</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 5l7 7-7 7" />
+            </svg>
+          </button>
+        </form>
+      </div>
+    </main>
+
+    <!-- Collapsible "Agent Trace" Drawer (Right Side) -->
+    <aside
+      id="trace-drawer"
+      class="w-80 xl:w-96 shrink-0 bg-white border-l border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
+    >
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Agent Trace</h2>
+          <p class="text-[11px] text-slate-400">Live state, assumed defaults &amp; tool calls</p>
+        </div>
+        <button
+          id="trace-close-btn"
+          type="button"
+          class="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+          title="Collapse Agent Trace"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="trace-content" class="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+        <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
+          Send a message to inspect <code class="font-mono text-slate-500">SearchState</code>, defaults assumed, and SerpApi / cache calls.
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script>
+    let sessionId = null;
+    let isLoading = false;
+    let traceOpen = window.innerWidth >= 1024;
+
+    const chatContainer = document.getElementById('chat-container');
+    const chatScroll = document.getElementById('chat-scroll');
+    const emptyState = document.getElementById('empty-state');
+    const refinementBar = document.getElementById('refinement-bar');
+    const chatForm = document.getElementById('chat-form');
+    const chatInput = document.getElementById('chat-input');
+    const sendBtn = document.getElementById('send-btn');
+    const traceDrawer = document.getElementById('trace-drawer');
+    const traceContent = document.getElementById('trace-content');
+    const traceToggleBtn = document.getElementById('trace-toggle-btn');
+    const traceCloseBtn = document.getElementById('trace-close-btn');
+    const traceCountPill = document.getElementById('trace-count-pill');
+    const newSearchBtn = document.getElementById('new-search-btn');
+    const modeBadge = document.getElementById('mode-badge');
+    const llmBadge = document.getElementById('llm-badge');
+
+    function syncTraceDrawer() {
+      if (traceOpen) {
+        traceDrawer.classList.remove('hidden');
+      } else {
+        traceDrawer.classList.add('hidden');
+      }
+    }
+    syncTraceDrawer();
+
+    traceToggleBtn.addEventListener('click', () => {
+      traceOpen = !traceOpen;
+      syncTraceDrawer();
+    });
+    traceCloseBtn.addEventListener('click', () => {
+      traceOpen = false;
+      syncTraceDrawer();
+    });
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDuration(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+    }
+
+    function formatPrice(val) {
+      return Number.isInteger(val) ? `$${val}` : `$${val.toFixed(2)}`;
+    }
+
+    function renderMarkdownLite(text) {
+      const escaped = escapeHtml(text);
+      const lines = escaped.split('\n');
+      let html = '';
+      let inList = false;
+
+      for (const rawLine of lines) {
+        const line = rawLine
+          .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
+          .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[12px]">$1</code>');
+
+        if (line.trim().startsWith('- ')) {
+          if (!inList) {
+            html += '<ul class="list-disc pl-5 space-y-1 my-1.5">';
+            inList = true;
+          }
+          html += `<li>${line.trim().slice(2)}</li>`;
+        } else {
+          if (inList) {
+            html += '</ul>';
+            inList = false;
+          }
+          if (line.trim() === '') {
+            html += '<div class="h-2"></div>';
+          } else {
+            html += `<p class="leading-relaxed">${line}</p>`;
+          }
+        }
+      }
+      if (inList) html += '</ul>';
+      return html;
+    }
+
+    function renderFlightCard(flight) {
+      const isHC = Boolean(flight.is_hidden_city && flight.hidden_city);
+      const hc = flight.hidden_city;
+
+      const routeHtml = isHC
+        ? `<span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(hc.target_hub)}</span>
+           <span class="text-slate-400 line-through font-normal text-xs ml-1.5">&rarr; ${escapeHtml(hc.ticketed_final_destination)}</span>
+           <span class="text-[11px] text-amber-700 font-medium ml-1">(skip final leg)</span>`
+        : `<span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(flight.effective_destination)}</span>`;
+
+      const stopBadge = flight.stops === 0
+        ? `<span class="text-emerald-700 font-medium">Nonstop</span>`
+        : `<span class="text-slate-600">${flight.stops} stop &middot; ${formatDuration(flight.max_layover_minutes)} layover</span>`;
+
+      const savingsBadge = isHC
+        ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+             Save ${formatPrice(hc.savings_usd)} (${hc.savings_pct}%)
+           </span>`
+        : '';
+
+      const baselineSub = isHC
+        ? `<div class="text-[11px] text-slate-400 tabular-nums">vs ${formatPrice(hc.baseline_price_usd)} standard</div>`
+        : '';
+
+      const hcWarningBlock = isHC
+        ? `<div class="mt-3 pt-2.5 border-t border-amber-200/70 bg-amber-50/70 -mx-4 -mb-4 px-4 py-2.5 rounded-b-xl">
+             <div class="flex flex-wrap items-center gap-2 mb-1">
+               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                 &#9888; Hidden-City Fare &middot; Exit at ${escapeHtml(hc.target_hub)}
+               </span>
+               <span class="text-[11px] text-amber-800">Ticketed to ${escapeHtml(hc.ticketed_final_destination)}</span>
+             </div>
+             <div class="text-[11px] text-amber-900/90 leading-snug">
+               Carry-on only &middot; One-way only (remaining legs cancelled if skipped) &middot; Airline ToS &amp; frequent-flyer risk &middot; Visa rules apply to ${escapeHtml(hc.ticketed_final_destination)}.
+             </div>
+           </div>`
+        : '';
+
+      const borderClass = isHC
+        ? 'border-amber-300/90 hover:border-amber-400'
+        : 'border-slate-200 hover:border-slate-300';
+
+      const firstFlightNum = flight.legs && flight.legs[0] && flight.legs[0].flight_number
+        ? ` &middot; ${escapeHtml(flight.legs[0].flight_number)}`
+        : '';
+
+      const dateDisplay = flight.return_date
+        ? `${escapeHtml(flight.date)} &rarr; ${escapeHtml(flight.return_date)}`
+        : escapeHtml(flight.date);
+
+      return `
+        <article class="rounded-xl bg-white border ${borderClass} p-4 shadow-2xs transition">
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <div class="text-sm flex flex-wrap items-center">
+                ${routeHtml}
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                <span class="font-medium text-slate-700">${escapeHtml(flight.airline)}</span>
+                <span class="tabular-nums">${dateDisplay}${firstFlightNum}</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
+                <span class="text-slate-700 font-medium">${formatDuration(flight.ridden_duration_minutes)}</span>
+                <span class="text-slate-300">&bull;</span>
+                ${stopBadge}
+                <span class="text-slate-300">&bull;</span>
+                <span class="text-slate-500 capitalize">${escapeHtml(flight.cabin.replace('_', ' '))}</span>
+                <span class="text-slate-300">&bull;</span>
+                <span class="text-slate-500">${flight.trip_type === 'round_trip' ? 'Round-trip' : 'One-way'}</span>
+              </div>
+            </div>
+
+            <div class="text-right shrink-0 flex flex-col items-end gap-1">
+              <div class="text-xl font-semibold tracking-tight text-slate-900 tabular-nums">${formatPrice(flight.price_usd)}</div>
+              ${savingsBadge}
+              ${baselineSub}
+            </div>
+          </div>
+          ${hcWarningBlock}
+        </article>
+      `;
+    }
+
+    function appendUserBubble(text) {
+      emptyState.classList.add('hidden');
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-end';
+      wrapper.innerHTML = `
+        <div class="max-w-[82%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-4 py-2.5 text-sm leading-relaxed shadow-2xs">
+          ${escapeHtml(text)}
+        </div>
+      `;
+      chatContainer.appendChild(wrapper);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    }
+
+    function appendLoadingBubble() {
+      const el = document.createElement('div');
+      el.id = 'loading-bubble';
+      el.className = 'flex items-center gap-2 text-xs text-slate-500 pl-1';
+      el.innerHTML = `
+        <span class="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+        <span>Searching routes &amp; checking hidden-city fares...</span>
+      `;
+      chatContainer.appendChild(el);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+      return el;
+    }
+
+    function appendAgentTurn(data) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'space-y-3';
+      const trace = data.debug_trace || {};
+      const llmDown = trace.llm_mode === 'unavailable';
+      const errors = trace.errors || [];
+
+      let bubbleClass = data.needs_clarification
+        ? 'bg-blue-50/70 border-blue-200 text-slate-800'
+        : 'bg-white border-slate-200 text-slate-700';
+      if (llmDown) bubbleClass = 'bg-red-50 border-red-200 text-red-900';
+
+      const warningNotice = (!llmDown && errors.length)
+        ? `<div class="mt-2.5 pt-2 border-t border-amber-200 text-[11px] text-amber-800">
+             &#9888; ${errors.length} warning${errors.length > 1 ? 's' : ''} on this turn (e.g. backup model or search budget). See Agent Trace.
+           </div>`
+        : '';
+
+      let flightsHtml = '';
+      if (Array.isArray(data.flights) && data.flights.length > 0) {
+        flightsHtml = `
+          <div class="space-y-2.5">
+            ${data.flights.map(renderFlightCard).join('')}
+          </div>
+        `;
+      }
+
+      wrapper.innerHTML = `
+        <div class="rounded-2xl rounded-tl-sm border ${bubbleClass} px-4 py-3.5 text-sm shadow-2xs">
+          ${renderMarkdownLite(data.answer)}
+          ${warningNotice}
+        </div>
+        ${flightsHtml}
+      `;
+      chatContainer.appendChild(wrapper);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    }
+
+    function renderTrace(searchState, trace, flightsCount) {
+      const tools = trace.tools_called || [];
+      traceCountPill.textContent = String(tools.length);
+
+      const statePills = [];
+      if (searchState.origin) statePills.push(['Origin', searchState.origin]);
+      if (searchState.destination_region) statePills.push(['Region', searchState.destination_region]);
+      if (searchState.destinations && searchState.destinations.length) {
+        statePills.push(['Targets', searchState.destinations.join(', ')]);
+      }
+      if (searchState.excluded_countries && searchState.excluded_countries.length) {
+        statePills.push(['Excluded', searchState.excluded_countries.join(', ')]);
+      }
+      if (searchState.candidate_dates && searchState.candidate_dates.length) {
+        statePills.push(['Depart', searchState.candidate_dates.join(', ')]);
+      }
+      if (searchState.return_date) {
+        statePills.push(['Return', searchState.return_date]);
+      }
+      if (searchState.trip_type) {
+        statePills.push(['Trip', searchState.trip_type === 'round_trip' ? 'Round-trip' : 'One-way']);
+      }
+      if (searchState.max_layover_hours !== null && searchState.max_layover_hours !== undefined) {
+        statePills.push(['Max Layover', `${searchState.max_layover_hours}h`]);
+      }
+      if (searchState.max_stops !== null && searchState.max_stops !== undefined) {
+        statePills.push(['Max Stops', `${searchState.max_stops}`]);
+      }
+      if (searchState.max_price_usd !== null && searchState.max_price_usd !== undefined) {
+        statePills.push(['Budget', `<=$${searchState.max_price_usd}`]);
+      }
+
+      const defaultsHtml = (trace.assumed_defaults || []).length
+        ? `<ul class="space-y-1 text-slate-600 list-disc pl-4">
+             ${trace.assumed_defaults.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
+           </ul>`
+        : `<p class="text-slate-400">None yet</p>`;
+
+      const errors = trace.errors || [];
+      const errorsHtml = errors.length
+        ? `<div>
+             <h3 class="text-[11px] font-semibold uppercase tracking-wider text-red-500 mb-2">Errors &amp; Warnings</h3>
+             <div class="space-y-1.5">
+               ${errors.map(e => `<div class="px-2 py-1.5 rounded-md bg-red-50 text-red-800 border border-red-200 text-[11px] leading-snug break-words">${escapeHtml(e)}</div>`).join('')}
+             </div>
+           </div>`
+        : '';
+
+      const llmLabels = {
+        openrouter: 'OpenRouter LLM parsed this turn',
+        offline_demo: 'Offline demo parser (no API key, MOCK_MODE)',
+        unavailable: 'LLM unavailable: nothing was searched',
+      };
+      const llmStyles = {
+        openrouter: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+        offline_demo: 'bg-slate-50 border-slate-200 text-slate-700',
+        unavailable: 'bg-red-50 border-red-200 text-red-800',
+      };
+      const llmLabel = llmLabels[trace.llm_mode] || trace.llm_mode;
+      const llmStyle = llmStyles[trace.llm_mode] || llmStyles.offline_demo;
+
+      const notes = trace.validation_notes || [];
+      const notesHtml = notes.length
+        ? `<div class="mt-2 space-y-1">
+             ${notes.map(n => `<div class="text-[11px] text-slate-500">&#10003; Python check: ${escapeHtml(n)}</div>`).join('')}
+           </div>`
+        : '';
+
+      const filterReasons = trace.filter_reasons || {};
+      const reasonEntries = Object.entries(filterReasons);
+      const reasonsHtml = reasonEntries.length
+        ? `<div class="mt-2 flex flex-wrap gap-1.5">
+             ${reasonEntries.map(([k, v]) => `
+               <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 font-mono text-[11px] tabular-nums">
+                 ${escapeHtml(k)}: ${v}
+               </span>`).join('')}
+           </div>`
+        : '';
+
+      const toolsHtml = tools.length
+        ? `<div class="space-y-1.5">
+             ${tools.map(t => {
+               let cls = 'bg-slate-100 text-slate-700 border-slate-200';
+               if (t.startsWith('cache_hit')) cls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+               else if (t.startsWith('serpapi_fetch')) cls = 'bg-blue-50 text-blue-700 border-blue-200';
+               else if (t.startsWith('serpapi_error')) cls = 'bg-red-50 text-red-700 border-red-200';
+               else if (t.startsWith('budget_skipped')) cls = 'bg-amber-50 text-amber-800 border-amber-200';
+               return `<div class="px-2 py-1 rounded-md border font-mono text-[11px] truncate ${cls}" title="${escapeHtml(t)}">${escapeHtml(t)}</div>`;
+             }).join('')}
+           </div>`
+        : `<p class="text-slate-400">No flight tool calls on this turn (clarification or LLM error short-circuit).</p>`;
+
+      traceContent.innerHTML = `
+        ${errorsHtml}
+
+        <div>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Language Model</h3>
+          <div class="rounded-lg border p-2.5 ${llmStyle}">
+            <div class="font-semibold">${escapeHtml(llmLabel)}</div>
+            <div class="font-mono text-[11px] opacity-80 break-all">${escapeHtml(trace.llm_model_used || '—')}</div>
+          </div>
+          ${notesHtml}
+        </div>
+        <div>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Active SearchState</h3>
+          <div class="flex flex-wrap gap-1.5">
+            ${statePills.length
+              ? statePills.map(([k, v]) => `
+                  <span class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-700">
+                    <span class="text-slate-400">${escapeHtml(k)}:</span>
+                    <span class="font-medium">${escapeHtml(v)}</span>
+                  </span>`).join('')
+              : '<span class="text-slate-400">Empty state</span>'}
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Deterministic Funnel</h3>
+          <div class="grid grid-cols-2 gap-2 tabular-nums">
+            <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+              <div class="text-[11px] text-slate-400">Fetched</div>
+              <div class="text-base font-semibold text-slate-900">${trace.flights_fetched}</div>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+              <div class="text-[11px] text-slate-400">Filtered Out</div>
+              <div class="text-base font-semibold text-slate-900">${trace.flights_filtered_out}</div>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+              <div class="text-[11px] text-slate-400">Shown</div>
+              <div class="text-base font-semibold text-slate-900">${flightsCount}</div>
+            </div>
+            <div class="rounded-lg bg-amber-50/70 border border-amber-200 p-2.5">
+              <div class="text-[11px] text-amber-700">Hidden-City Deals</div>
+              <div class="text-base font-semibold text-amber-900">${trace.hidden_city_deals_found}</div>
+            </div>
+          </div>
+          ${reasonsHtml}
+        </div>
+
+        <div>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Assumed Defaults</h3>
+          ${defaultsHtml}
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tools &amp; Cache Log</h3>
+            <span class="text-[10px] font-mono text-slate-400">${escapeHtml(trace.mode)} &middot; API calls ${trace.flight_api_calls ?? 0}${trace.flight_api_budget_skipped ? ` &middot; skipped ${trace.flight_api_budget_skipped}` : ''}</span>
+          </div>
+          ${toolsHtml}
+        </div>
+      `;
+    }
+
+    async function sendMessage(text) {
+      const trimmed = text.trim();
+      if (!trimmed || isLoading) return;
+
+      isLoading = true;
+      sendBtn.disabled = true;
+      chatInput.value = '';
+      appendUserBubble(trimmed);
+      const loader = appendLoadingBubble();
+
+      try {
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId, message: trimmed }),
+        });
+        const data = await res.json();
+        loader.remove();
+
+        if (!res.ok) {
+          appendAgentTurn({
+            answer: `Request error (${res.status}): ${data.detail || 'Unknown error'}`,
+            needs_clarification: false,
+            flights: [],
+          });
+        } else {
+          sessionId = data.session_id;
+          appendAgentTurn(data);
+          renderTrace(data.search_state, data.debug_trace, (data.flights || []).length);
+          refinementBar.classList.remove('hidden');
+        }
+      } catch (err) {
+        loader.remove();
+        appendAgentTurn({
+          answer: `Network error contacting /chat: ${err.message}`,
+          needs_clarification: false,
+          flights: [],
+        });
+      } finally {
+        isLoading = false;
+        sendBtn.disabled = false;
+        chatInput.focus();
+      }
+    }
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendMessage(chatInput.value);
+    });
+
+    document.querySelectorAll('.starter-chip, .refine-chip').forEach((btn) => {
+      btn.addEventListener('click', () => sendMessage(btn.dataset.prompt || ''));
+    });
+
+    newSearchBtn.addEventListener('click', async () => {
+      if (sessionId) {
+        try {
+          await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+        } catch (_) {}
+      }
+      sessionId = null;
+      chatContainer.innerHTML = '';
+      chatContainer.appendChild(emptyState);
+      emptyState.classList.remove('hidden');
+      refinementBar.classList.add('hidden');
+      traceCountPill.textContent = '0';
+      traceContent.innerHTML = `
+        ${errorsHtml}
+
+        <div>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Language Model</h3>
+          <div class="rounded-lg border p-2.5 ${llmStyle}">
+            <div class="font-semibold">${escapeHtml(llmLabel)}</div>
+            <div class="font-mono text-[11px] opacity-80 break-all">${escapeHtml(trace.llm_model_used || '—')}</div>
+          </div>
+          ${notesHtml}
+        </div>
+        <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
+          Send a message to inspect <code class="font-mono text-slate-500">SearchState</code>, defaults assumed, and SerpApi / cache calls.
+        </div>
+      `;
+      chatInput.focus();
+    });
+
+    // Check /health on boot: data mode + a REAL LLM ping (cached server-side for 5 minutes)
+    fetch('/health?check_llm=true')
+      .then((r) => r.json())
+      .then((info) => {
+        if (info.mock_mode) {
+          modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> MOCK FLIGHTS`;
+        } else {
+          modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
+        }
+        const check = info.llm_check || {};
+        if (info.llm_mode === 'offline_demo') {
+          llmBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200';
+          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> OFFLINE DEMO PARSER`;
+          llmBadge.title = 'No OPENROUTER_API_KEY: minimal English-only demo parser (MOCK_MODE only).';
+        } else if (check.ok) {
+          const warn = (check.warnings || []).length > 0;
+          llmBadge.className = `inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${warn ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`;
+          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${warn ? 'bg-amber-500' : 'bg-emerald-500'}"></span> LLM: ${escapeHtml(check.model || info.model)}${warn ? ' (backup)' : ''}`;
+          llmBadge.title = warn ? check.warnings.join('\n') : 'Live LLM ping succeeded.';
+        } else {
+          llmBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-300';
+          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> LLM ERROR`;
+          llmBadge.title = check.error || 'LLM unavailable';
+        }
+      })
+      .catch(() => {
+        modeBadge.textContent = 'OFFLINE';
+        llmBadge.textContent = 'LLM UNKNOWN';
+      });
+  </script>
+</body>
+</html>

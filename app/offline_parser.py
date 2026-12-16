@@ -1,0 +1,104 @@
+"""OFFLINE DEMO PARSER — keyless MOCK_MODE demos and tests only.
+
+!!! This module is NEVER used in live mode and NEVER used as a fallback when the LLM fails. !!!
+
+It exists solely so `MOCK_MODE=true` with no OPENROUTER_API_KEY can still demo the
+starter prompts (e.g. "Best trips from BOS to Europe end of March" -> "skip France, try
+Portugal instead" -> "no layovers over 4 hours") with zero network calls.
+
+It is intentionally minimal and English-only. Do NOT extend it to handle more phrasings or
+languages — real natural-language understanding is the LLM's job (see app/llm.py).
+"""
+
+from __future__ import annotations
+
+import re
+
+from app.fixtures import CITY_TO_AIRPORT, COUNTRY_TO_AIRPORTS, REGION_TO_AIRPORTS
+from app.schemas import IntentPatch, SearchState
+
+_MONTHS = (
+    r"january|february|march|april|may|june|july|august|september|october|november|december"
+)
+_ORIGIN_RE = re.compile(
+    r"\b(?:from|out of|departing|leaving)\s+([a-z]{3}|[a-z]+(?:\s[a-z]+)?)\b", re.IGNORECASE
+)
+_EXCLUDE_RE = re.compile(r"\b(?:skip|avoid|exclude|no)\s+([a-z ]{2,24}?)(?=[,;.]|\btry\b|$)")
+
+
+def _find_city(text: str) -> str | None:
+    for city, code in sorted(CITY_TO_AIRPORT.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(city)}\b", text):
+            return code
+    return None
+
+
+def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
+    """Minimal English-only keyword parser for the keyless offline demo."""
+    text = message.strip()
+    lower = text.lower()
+    patch = IntentPatch()
+
+    # Exclusions: "skip France", "no Paris"
+    excluded_chunks: list[str] = []
+    for match in _EXCLUDE_RE.finditer(lower):
+        chunk = match.group(1).strip()
+        if any(w in chunk for w in ("layover", "stop", "hidden")):
+            continue
+        excluded_chunks.append(chunk)
+        for country in COUNTRY_TO_AIRPORTS:
+            if re.search(rf"\b{re.escape(country)}\b", chunk):
+                patch.add_excluded_countries.append(country.title())
+        if city_code := _find_city(chunk):
+            patch.add_excluded_airports.append(city_code)
+
+    # Origin: "from BOS" / "from Boston", or a bare answer to a pending origin question
+    rest = lower
+    if m := _ORIGIN_RE.search(text):
+        raw = m.group(1).strip()
+        code = CITY_TO_AIRPORT.get(raw.lower()) or CITY_TO_AIRPORT.get(raw.split()[0].lower())
+        if code is None and len(raw) == 3 and raw.isalpha():
+            code = raw.upper()
+        patch.origin = code
+        rest = lower.replace(m.group(0).lower(), " ")
+    elif prev_state.origin is None and len(text.split()) <= 2:
+        word = text.strip(" .!?")
+        patch.origin = CITY_TO_AIRPORT.get(word.lower()) or (
+            word.upper() if len(word) == 3 and word.isalpha() else None
+        )
+        if patch.origin:
+            rest = ""
+
+    for chunk in excluded_chunks:
+        rest = rest.replace(chunk, " ")
+
+    # Destination: region/country first, then a known city
+    switching = prev_state.destinations != [] or "instead" in lower
+    for region in sorted(REGION_TO_AIRPORTS, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(region)}\b", rest):
+            patch.destination_region = region.title()
+            patch.replace_destinations = switching
+            break
+    else:
+        code = _find_city(rest)
+        if code and code != patch.origin:
+            patch.destinations = [code]
+            patch.replace_destinations = switching
+
+    # Dates
+    if iso := re.search(r"\b\d{4}-\d{2}-\d{2}\b", text):
+        patch.date_window_text = iso.group(0)
+    elif dm := re.search(rf"\b(?:(?:end of|late|mid|early)\s+)?(?:{_MONTHS})\b", lower):
+        patch.date_window_text = dm.group(0)
+    elif "next week" in lower:
+        patch.date_window_text = "next week"
+
+    # Numeric refinements
+    if lm := re.search(r"layovers?\s+(?:over|longer than|above)\s+(\d+(?:\.\d+)?)\s*h", lower):
+        patch.max_layover_hours = float(lm.group(1))
+    if any(k in lower for k in ("nonstop only", "non-stop only", "direct only")):
+        patch.max_stops = 0
+    if pm := re.search(r"\b(?:under|below|max)\s*\$\s?(\d{2,5})\b", lower):
+        patch.max_price_usd = int(pm.group(1))
+
+    return patch
