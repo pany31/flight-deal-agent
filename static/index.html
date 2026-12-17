@@ -29,6 +29,36 @@
     ::-webkit-scrollbar-thumb:hover {
       background: #94a3b8;
     }
+    @keyframes blinkCursor {
+      0%, 50% { opacity: 1; }
+      51%, 100% { opacity: 0; }
+    }
+    .typing-cursor::after {
+      content: '';
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      margin-left: 3px;
+      vertical-align: -2px;
+      background: #2563eb;
+      border-radius: 1px;
+      animation: blinkCursor 0.8s infinite;
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .card-reveal {
+      opacity: 0;
+      animation: fadeSlideUp 0.28s ease-out forwards;
+    }
+    @keyframes planeGlide {
+      0%, 100% { transform: translateX(-2px); }
+      50% { transform: translateX(4px); }
+    }
+    .plane-glide {
+      animation: planeGlide 1.4s ease-in-out infinite;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
@@ -407,22 +437,30 @@
       let inList = false;
 
       for (const rawLine of lines) {
-        const line = rawLine
+        let line = rawLine
           .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
+          .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em class="italic text-slate-700">$2</em>')
           .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[12px]">$1</code>');
 
-        if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('### ')) {
+          if (inList) { html += '</ul>'; inList = false; }
+          html += `<h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mt-3 mb-1">${trimmed.slice(4)}</h4>`;
+        } else if (trimmed.startsWith('## ')) {
+          if (inList) { html += '</ul>'; inList = false; }
+          html += `<h3 class="text-sm font-semibold text-slate-900 mt-3 mb-1">${trimmed.slice(3)}</h3>`;
+        } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
           if (!inList) {
-            html += '<ul class="list-disc pl-5 space-y-1 my-1.5">';
+            html += '<ul class="list-disc pl-5 space-y-1.5 my-2">';
             inList = true;
           }
-          html += `<li>${line.trim().slice(2)}</li>`;
+          html += `<li class="leading-relaxed">${trimmed.slice(2)}</li>`;
         } else {
           if (inList) {
             html += '</ul>';
             inList = false;
           }
-          if (line.trim() === '') {
+          if (trimmed === '') {
             html += '<div class="h-2"></div>';
           } else {
             html += `<p class="leading-relaxed">${line}</p>`;
@@ -780,16 +818,135 @@
     }
 
     function appendLoadingBubble() {
+      const steps = [
+        'Mapping out your trip...',
+        'Scanning live fares & schedules...',
+        'Comparing the best trade-offs...',
+      ];
+      let stepIdx = 0;
       const el = document.createElement('div');
       el.id = 'loading-bubble';
-      el.className = 'flex items-center gap-2 text-xs text-slate-500 pl-1';
+      el.className = 'inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 shadow-2xs text-xs text-slate-600';
       el.innerHTML = `
-        <span class="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-        <span>Searching best flight deals...</span>
+        <span class="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+          <svg class="w-3.5 h-3.5 plane-glide" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
+          </svg>
+        </span>
+        <span class="loader-status font-medium text-slate-700">${steps[0]}</span>
+        <span class="flex items-center gap-1 ml-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style="animation-delay: 0ms"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style="animation-delay: 140ms"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-bounce" style="animation-delay: 280ms"></span>
+        </span>
       `;
       chatContainer.appendChild(el);
       chatScroll.scrollTop = chatScroll.scrollHeight;
+
+      const statusEl = el.querySelector('.loader-status');
+      const timer = setInterval(() => {
+        stepIdx = (stepIdx + 1) % steps.length;
+        if (statusEl) statusEl.textContent = steps[stepIdx];
+      }, 1500);
+
+      const origRemove = el.remove.bind(el);
+      el.remove = () => {
+        clearInterval(timer);
+        origRemove();
+      };
       return el;
+    }
+
+    function renderTripSnapshot(data) {
+      const state = data.search_state || {};
+      const topFlights = Array.isArray(data.flights) ? data.flights : [];
+      const moreFlights = Array.isArray(data.more_flights) ? data.more_flights : [];
+      if (!topFlights.length || !state.origin) return '';
+
+      const totalOptions = topFlights.length + moreFlights.length;
+      const lowestPrice = Math.min(...topFlights.map(f => f.price_usd));
+      const destCodes = (state.destinations && state.destinations.length)
+        ? state.destinations.join(' · ')
+        : topFlights[0].destination;
+      const destHeading = state.destination_region
+        || (topFlights[0].destination_city && topFlights[0].destination_city !== topFlights[0].destination
+          ? topFlights[0].destination_city
+          : destCodes);
+
+      const departIso = (state.candidate_dates && state.candidate_dates[0]) || topFlights[0].date;
+      const returnIso = state.return_date || topFlights[0].return_date;
+      let datePill = formatShortDate(departIso);
+      let daysPill = '';
+      if (returnIso) {
+        datePill = `${formatShortDate(departIso)} – ${formatShortDate(returnIso)}`;
+        const diffDays = Math.round((new Date(`${returnIso}T00:00:00Z`) - new Date(`${departIso}T00:00:00Z`)) / 86400000);
+        if (diffDays > 0) daysPill = `${diffDays} ${diffDays === 1 ? 'day' : 'days'}`;
+      }
+
+      const tripLabel = state.trip_type === 'one_way' ? 'One-way' : 'Round-trip';
+      const cabinLabel = (state.cabin || 'economy').replace('_', ' ');
+
+      return `
+        <div class="card-reveal rounded-2xl bg-gradient-to-r from-blue-50/90 via-white to-slate-50 border border-blue-200/70 px-4 sm:px-5 py-3.5 shadow-2xs">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2.5">
+                <span class="text-base font-bold tracking-tight text-slate-900 tabular-nums">${escapeHtml(state.origin)}</span>
+                <span class="flex items-center gap-1 text-blue-500">
+                  <span class="w-5 h-px bg-blue-300"></span>
+                  <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
+                  </svg>
+                  <span class="w-5 h-px bg-blue-300"></span>
+                </span>
+                <span class="text-base font-bold tracking-tight text-slate-900 tabular-nums">${escapeHtml(destCodes)}</span>
+                <span class="text-sm font-medium text-slate-500 truncate hidden sm:inline">&middot; ${escapeHtml(destHeading)}</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 tabular-nums">
+                <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700">${escapeHtml(datePill)}</span>
+                ${daysPill ? `<span class="px-2 py-0.5 rounded-md bg-white border border-slate-200">${escapeHtml(daysPill)}</span>` : ''}
+                <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200">${tripLabel}</span>
+                <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 capitalize">${escapeHtml(cabinLabel)}</span>
+              </div>
+            </div>
+
+            <div class="text-right shrink-0">
+              <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">From</div>
+              <div class="text-xl font-bold text-emerald-700 tabular-nums leading-tight">${formatPrice(lowestPrice)}</div>
+              <div class="text-[11px] text-slate-500 tabular-nums">${totalOptions} ${totalOptions === 1 ? 'option' : 'options'}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function typeOutMarkdown(targetEl, fullText, onComplete) {
+      const tokens = String(fullText || '').match(/\S+\s*/g) || [];
+      if (tokens.length <= 4) {
+        targetEl.innerHTML = renderMarkdownLite(fullText);
+        if (onComplete) onComplete();
+        return;
+      }
+
+      // Target ~750-950ms total typing time regardless of length so it always feels crisp
+      const totalSteps = Math.min(48, Math.max(16, Math.ceil(tokens.length / 2)));
+      const chunkSize = Math.max(1, Math.ceil(tokens.length / totalSteps));
+      let idx = 0;
+      targetEl.classList.add('typing-cursor');
+
+      const timer = setInterval(() => {
+        idx = Math.min(tokens.length, idx + chunkSize);
+        const partial = tokens.slice(0, idx).join('');
+        targetEl.innerHTML = renderMarkdownLite(partial);
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+
+        if (idx >= tokens.length) {
+          clearInterval(timer);
+          targetEl.classList.remove('typing-cursor');
+          targetEl.innerHTML = renderMarkdownLite(fullText);
+          if (onComplete) onComplete();
+        }
+      }, 18);
     }
 
     function appendAgentTurn(data) {
@@ -810,11 +967,28 @@
            </div>`
         : '';
 
-      let flightsHtml = '';
+      const bubbleEl = document.createElement('div');
+      bubbleEl.className = `rounded-2xl rounded-tl-sm border ${bubbleClass} px-4 py-3.5 text-sm shadow-2xs`;
+      const proseEl = document.createElement('div');
+      bubbleEl.appendChild(proseEl);
+      if (warningNotice) {
+        bubbleEl.insertAdjacentHTML('beforeend', warningNotice);
+      }
+      wrapper.appendChild(bubbleEl);
+
+      const cardsSlot = document.createElement('div');
+      cardsSlot.className = 'space-y-3';
+      wrapper.appendChild(cardsSlot);
+
+      chatContainer.appendChild(wrapper);
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+
       const topFlights = Array.isArray(data.flights) ? data.flights : [];
       const moreFlights = Array.isArray(data.more_flights) ? data.more_flights : [];
 
-      if (topFlights.length > 0) {
+      const revealCards = () => {
+        if (topFlights.length === 0) return;
+
         let moreHtml = '';
         if (moreFlights.length > 0) {
           const totalCount = topFlights.length + moreFlights.length;
@@ -839,23 +1013,24 @@
             </button>
           `;
         }
-        flightsHtml = `
+
+        const staggeredCards = topFlights.map((flight, i) => `
+          <div class="card-reveal" style="animation-delay: ${Math.min(i * 45, 240)}ms">
+            ${renderFlightCard(flight)}
+          </div>
+        `).join('');
+
+        cardsSlot.innerHTML = `
+          ${renderTripSnapshot(data)}
           <div class="space-y-2.5">
-            ${topFlights.map(renderFlightCard).join('')}
+            ${staggeredCards}
             ${moreHtml}
           </div>
         `;
-      }
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+      };
 
-      wrapper.innerHTML = `
-        <div class="rounded-2xl rounded-tl-sm border ${bubbleClass} px-4 py-3.5 text-sm shadow-2xs">
-          ${renderMarkdownLite(data.answer)}
-          ${warningNotice}
-        </div>
-        ${flightsHtml}
-      `;
-      chatContainer.appendChild(wrapper);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
+      typeOutMarkdown(proseEl, data.answer || '', revealCards);
     }
 
     function renderTrace(searchState, trace, flightsCount, moreCount = 0) {

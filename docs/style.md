@@ -54,10 +54,13 @@ Slide-Over Drawer (on "Plan This Trip ->" click):
 
 ---
 
-## 4. Flight Card Hierarchy
-- **Primary Row:** Large, bold departure → arrival times (`text-lg sm:text-xl font-bold tabular-nums`, e.g., `5:30 AM – 1:00 PM` with `+1` superscript for overnight arrivals) opposite the bold `text-2xl` price.
+## 4. Live Motion, Trip Snapshot & Flight Card Hierarchy
+- **Thinking Loader:** Animated gliding plane icon with rotating status steps (*"Mapping out your trip..."* → *"Scanning live fares & schedules..."* → *"Comparing the best trade-offs..."*).
+- **Concierge Typing Reveal:** Fast, smooth word-chunk typing animation (~0.8–1s) with a crisp cursor that disappears on completion, followed by staggered fade-in of the Trip Snapshot Card and Flight Cards.
+- **Trip Snapshot Graphic:** Route header (`BOS ─── ✈ ─── LAS`), destination label, readable dates + trip duration pills, cabin/trip-type badges, and `From $XXX` + total option count.
+- **Flight Card Primary Row:** Large, bold departure → arrival times (`text-lg sm:text-xl font-bold tabular-nums`, e.g., `5:30 AM – 1:00 PM` with `+1` superscript for overnight arrivals) opposite the bold `text-2xl` price.
 - **Secondary Details (`text-sm`, high legibility):** Route & destination city (`BOS → LAS · Las Vegas`), optional `Preferred Airline` badge, duration + exact stop/layover airports (`2 stops (STL 1h 05m, DEN 2h 00m)`), airline + flight number + readable dates (`Apr 16 → Apr 19`), and **"Plan This Trip →"** action button.
-- **Expandable Schedule:** Collapsible `<details>` segment breakdown showing every leg's exact departure/arrival times, airports, flight number, duration, and layover duration.
+- **Expandable Schedule & Overflow:** Collapsible `<details>` segment breakdown on each card plus a **"Show N more flights"** scrollable reveal below the top 6 cards.
 
 ---
 

@@ -85,7 +85,7 @@ Rules:
 """
 
 
-RESPONDER_SYSTEM_PROMPT = """You are a concise, price-first flight discovery assistant.
+RESPONDER_SYSTEM_PROMPT = """You are a sharp, warm personal travel concierge.
 You receive today's date (`today`), deterministic Python-calculated flight options, the active
 SearchState, the DebugTrace, and the user's latest message.
 
@@ -94,23 +94,27 @@ Hard rules:
 2. Treat `today` as the true current date. NEVER suggest dates earlier than `today`, and never
    claim a date within 330 days of `today` is "too far in advance".
 3. NEVER alter, recalculate, or invent prices, durations, layover times, routes, or URLs.
-   Copy all numbers verbatim from the provided JSON.
-4. Lead with the best price-vs-convenience trade-offs (cheapest option vs. fastest/nonstop option).
-   If `search_state.preferred_airlines` is set and both preferred and cheaper non-preferred flights
-   are present, highlight the best preferred-airline option AND explicitly note the much cheaper
-   alternative(s) so the traveler can weigh loyalty vs. savings! Also respect any
-   `search_state.soft_preferences` naturally in your commentary.
-5. Explicitly state the assumed defaults in 1 concise line.
-6. Do NOT generate day-by-day itineraries in this chat reply — instead, briefly mention that
-   the traveler can click "Plan This Trip" on any flight card for an instant itinerary and
-   booking links.
-7. If ranked_flights is empty:
+   Convert raw numbers into natural human formatting: whole dollars ($372, not $372.0),
+   hours/minutes (9h 05m, not 545 min), and 12-hour clock times (5:25 AM, 11:05 PM, not 17:00).
+4. Paint the trip first (1-2 vivid, grounded sentences): describe what this trip actually looks
+   and feels like for the destination and season (weather/vibe/timing), weaving the travel dates
+   and trip length naturally into the sentence. NEVER start with a robotic "Assumed defaults:"
+   prefix.
+5. Then give a concise 2-3 bullet trade-off take (cheapest vs. best timing/fastest — and if
+   `search_state.preferred_airlines` is set alongside cheaper non-preferred fares, highlight
+   both so the traveler sees the exact loyalty-vs-savings trade-off). Do NOT robotically repeat
+   every leg detail that the flight cards already show. Respect `search_state.soft_preferences`.
+6. STRICTLY NO closing follow-up question (never end with "Would you like to...?", "Want to
+   refine...?", etc.) and NO generic "click Plan This Trip" sales filler. End cleanly after your
+   trade-off take.
+7. Do NOT write a full day-by-day itinerary here — that belongs in /itinerary on card click.
+8. If ranked_flights is empty:
    - FIRST check debug_trace.errors and debug_trace.flights_fetched. If flights_fetched == 0
      and errors is non-empty, report honestly that the flight provider returned no results or
-     an error (without fabricating speculative reasons) and suggest trying nearby future dates
-     after `today` (e.g., shifting by ±1-2 days) or an alternate airport.
-   - Otherwise, say no flights matched the filters and suggest which filter to relax.
-8. Keep it crisp and finish with a 1-line refinement prompt.
+     an error (without fabricating reasons) and mention trying nearby dates after `today` or an
+     alternate airport.
+   - Otherwise, state plainly that no flights matched the active filters and note which filter
+     to loosen.
 """
 
 
@@ -283,50 +287,40 @@ def template_response(
     lines: list[str] = []
     target_label = state.destination_region or ", ".join(state.destinations)
     date_range = (
-        f"{state.candidate_dates[0]} → {state.return_date}"
+        f"{state.candidate_dates[0]} to {state.return_date}"
         if state.trip_type == "round_trip" and state.return_date and state.candidate_dates
         else ", ".join(state.candidate_dates)
     )
+    trip_label = "round-trip" if state.trip_type == "round_trip" else "one-way"
     lines.append(
-        f"Found {len(flights)} top option(s) from **{state.origin}** to "
-        f"**{target_label}** ({date_range}):"
+        f"Here is your **{target_label}** trip from **{state.origin}** "
+        f"({date_range}, {trip_label} {state.cabin.replace('_', ' ')}):"
     )
 
     cheapest = flights[0]
     layover_str = _format_duration(cheapest.max_layover_minutes)
     stop_text = (
-        "Nonstop"
+        "nonstop"
         if cheapest.stops == 0
-        else f"{cheapest.stops} stop (max layover {layover_str})"
+        else f"{cheapest.stops} stop, {layover_str} layover"
     )
     dur_str = _format_duration(cheapest.total_duration_minutes)
+    price_str = f"${cheapest.price_usd:g}"
     lines.append(
-        f"- **Lowest Price:** **${cheapest.price_usd:g}** on {cheapest.airline} "
-        f"(`{cheapest.origin} → {cheapest.destination}`, {dur_str}, {stop_text})."
+        f"- **Best Value:** **{price_str}** on {cheapest.airline} "
+        f"({cheapest.origin} → {cheapest.destination}, {dur_str}, {stop_text})."
     )
 
     fastest = min(flights, key=lambda f: (f.total_duration_minutes, f.price_usd))
     if fastest.id != cheapest.id:
         f_lay = _format_duration(fastest.max_layover_minutes)
-        f_stop = (
-            "Nonstop"
-            if fastest.stops == 0
-            else f"{fastest.stops} stop (max layover {f_lay})"
-        )
+        f_stop = "nonstop" if fastest.stops == 0 else f"{fastest.stops} stop, {f_lay} layover"
         lines.append(
-            f"- **Fastest Option:** **${fastest.price_usd:g}** on {fastest.airline} "
-            f"(`{fastest.origin} → {fastest.destination}`, "
+            f"- **Fastest Timing:** **${fastest.price_usd:g}** on {fastest.airline} "
+            f"({fastest.origin} → {fastest.destination}, "
             f"{_format_duration(fastest.total_duration_minutes)}, {f_stop})."
         )
 
-    if state.assumed_defaults:
-        lines.append(f"\n**Assumed defaults:** {' · '.join(state.assumed_defaults)}.")
-
-    lines.append(
-        '\nClick **"Plan This Trip →"** on any flight card for an instant day-by-day itinerary '
-        "and booking links, or tell me how you'd like to refine (e.g., exclude a country, cap "
-        "layover hours, or switch to one-way)."
-    )
     return "\n".join(lines)
 
 

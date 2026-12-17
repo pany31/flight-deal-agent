@@ -30,9 +30,10 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 
 ## 3. Chat Responder Prompt (`app/llm.py`)
 
-- Copies all Python-computed prices, durations, stops, and routes verbatim.
-- Leads with price-vs-convenience trade-offs (cheapest vs. fastest/nonstop).
-- **Never generates day-by-day itineraries during `/chat`** — invites the traveler to click **"Plan This Trip →"** on any flight card instead.
+- Concise, warm travel-concierge tone: opens with 1–2 vivid sentences describing what the trip looks and feels like (naturally weaving in dates/season without a robotic `"Assumed defaults:"` prefix).
+- Formats numbers naturally (`$372`, `9h 05m`, `5:25 AM`) without ever altering Python-computed values.
+- Leads with practical trade-offs (cheapest vs. fastest/best timing vs. preferred airline) and **never appends a generic closing follow-up question** or salesy CTA.
+- **Never generates day-by-day itineraries during `/chat`** — those load lazily on card click via `POST /itinerary`.
 - If `flights_fetched == 0` and `debug_trace.errors` is non-empty, reports the flight provider error honestly rather than blaming user filters.
 
 ---
