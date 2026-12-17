@@ -695,13 +695,14 @@ def _select_with_carrier_diversity(
     return picked + overflow[:needed]
 
 
-def rank_flights(
+def rank_flights_with_overflow(
     *,
     state: SearchState,
     flights: list[FlightOption],
     max_results: int = 6,
-) -> tuple[list[FlightOption], dict[str, int]]:
-    """Deterministically filter flights, preserve preferred-vs-cheapest blend, and rank."""
+    max_more: int = 30,
+) -> tuple[list[FlightOption], list[FlightOption], dict[str, int]]:
+    """Filter flights and return (top_flights, remaining_eligible_flights, filter_reasons)."""
     excluded_airports = get_excluded_airport_set(state)
     filter_reasons: dict[str, int] = {}
     eligible_by_id: dict[str, FlightOption] = {}
@@ -727,9 +728,7 @@ def rank_flights(
         key=lambda f: _sort_key(f, state.sort_by),
     )
 
-    # Soft preferred-airline blend: guarantee preferred carrier options appear alongside
-    # cheaper alternatives so an expensive preferred airline NEVER hides much cheaper fares
-    # and cheaper fares NEVER bury the preferred airline!
+    top: list[FlightOption]
     if state.preferred_airlines and not state.required_airlines:
         preferred = [f for f in ordered if f.matches_preferred_airline]
         others = [f for f in ordered if not f.matches_preferred_airline]
@@ -744,14 +743,31 @@ def rank_flights(
                 extras = [f for f in ordered if f.id not in used_ids]
                 blended.extend(extras[: max_results - len(blended)])
             blended.sort(key=lambda f: _sort_key(f, state.sort_by))
-            return blended[:max_results], filter_reasons
+            top = blended[:max_results]
+        else:
+            top = ordered[:max_results]
+    elif state.required_airlines:
+        top = ordered[:max_results]
+    else:
+        selected = _select_with_carrier_diversity(ordered, max_results, max_per_carrier=2)
+        selected.sort(key=lambda f: _sort_key(f, state.sort_by))
+        top = selected
 
-    # Strict single-airline search: no diversity cap needed
-    if state.required_airlines:
-        return ordered[:max_results], filter_reasons
+    top_ids = {f.id for f in top}
+    more = [f for f in ordered if f.id not in top_ids][:max_more]
+    return top, more, filter_reasons
 
-    # General search: diversify across airlines so 15 cheap flights on one carrier
-    # don't hide Delta, JetBlue, United, etc.
-    selected = _select_with_carrier_diversity(ordered, max_results, max_per_carrier=2)
-    selected.sort(key=lambda f: _sort_key(f, state.sort_by))
-    return selected, filter_reasons
+
+def rank_flights(
+    *,
+    state: SearchState,
+    flights: list[FlightOption],
+    max_results: int = 6,
+) -> tuple[list[FlightOption], dict[str, int]]:
+    """Deterministically filter flights, preserve preferred-vs-cheapest blend, and rank."""
+    top, _more, filter_reasons = rank_flights_with_overflow(
+        state=state,
+        flights=flights,
+        max_results=max_results,
+    )
+    return top, filter_reasons

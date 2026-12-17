@@ -210,6 +210,7 @@ class ChatResponse(BaseModel):
     needs_clarification: bool = False
     search_state: SearchState
     flights: list[FlightOption] = Field(default_factory=list)
+    more_flights: list[FlightOption] = Field(default_factory=list)
     fallback_notice: str | None = None
     debug_trace: DebugTrace
 

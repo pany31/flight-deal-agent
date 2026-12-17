@@ -19,7 +19,12 @@ from app.config import Settings
 from app.flights_client import FlightClient, redact_secrets
 from app.links import build_booking_links
 from app.main import create_app
-from app.ranking import expand_date_window, rank_flights, sanitize_intent_patch
+from app.ranking import (
+    expand_date_window,
+    rank_flights,
+    rank_flights_with_overflow,
+    sanitize_intent_patch,
+)
 from app.schemas import (
     DayPlan,
     DayTrip,
@@ -1024,3 +1029,19 @@ class TestAirlinePreferencesAndDiversity:
         state = r.json()["search_state"]
         assert state["preferred_airlines"] == ["TAP"]
         assert state["soft_preferences"] == ["good legroom", "traveling with kids"]
+
+    def test_rank_flights_with_overflow_splits_top_and_more_without_duplicates(self) -> None:
+        pool = self._bos_las_pool()  # 12 flights total
+        top, more, _ = rank_flights_with_overflow(
+            state=SearchState(origin="BOS", destinations=["LAS"]),
+            flights=pool,
+            max_results=6,
+        )
+        assert len(top) == 6
+        assert len(more) == 6
+        top_ids = {f.id for f in top}
+        more_ids = {f.id for f in more}
+        assert top_ids.isdisjoint(more_ids)
+        assert len(top_ids | more_ids) == 12
+        # Remaining overflow flights are strictly sorted price-first
+        assert [f.price_usd for f in more] == sorted(f.price_usd for f in more)

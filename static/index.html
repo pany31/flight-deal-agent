@@ -740,11 +740,30 @@
     }
 
     chatContainer.addEventListener('click', (e) => {
-      const btn = e.target.closest('.plan-trip-btn');
-      if (!btn) return;
-      const key = btn.getAttribute('data-plan-key');
-      const flight = flightRegistry.get(key);
-      if (flight) openItineraryForFlight(flight);
+      const planBtn = e.target.closest('.plan-trip-btn');
+      if (planBtn) {
+        const key = planBtn.getAttribute('data-plan-key');
+        const flight = flightRegistry.get(key);
+        if (flight) openItineraryForFlight(flight);
+        return;
+      }
+
+      const moreBtn = e.target.closest('.toggle-more-flights-btn');
+      if (moreBtn) {
+        const targetId = moreBtn.getAttribute('data-target');
+        const box = targetId ? document.getElementById(targetId) : null;
+        if (!box) return;
+        const expanded = !box.classList.contains('hidden');
+        if (expanded) {
+          box.classList.add('hidden');
+          moreBtn.querySelector('.toggle-label').textContent = moreBtn.getAttribute('data-show-label');
+          moreBtn.querySelector('.toggle-chevron').classList.remove('rotate-180');
+        } else {
+          box.classList.remove('hidden');
+          moreBtn.querySelector('.toggle-label').textContent = moreBtn.getAttribute('data-hide-label');
+          moreBtn.querySelector('.toggle-chevron').classList.add('rotate-180');
+        }
+      }
     });
 
     function appendUserBubble(text) {
@@ -792,10 +811,38 @@
         : '';
 
       let flightsHtml = '';
-      if (Array.isArray(data.flights) && data.flights.length > 0) {
+      const topFlights = Array.isArray(data.flights) ? data.flights : [];
+      const moreFlights = Array.isArray(data.more_flights) ? data.more_flights : [];
+
+      if (topFlights.length > 0) {
+        let moreHtml = '';
+        if (moreFlights.length > 0) {
+          const totalCount = topFlights.length + moreFlights.length;
+          const moreId = `more-flights-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const showLabel = `Show ${moreFlights.length} more flight${moreFlights.length === 1 ? '' : 's'} (${totalCount} total)`;
+          const hideLabel = `Hide ${moreFlights.length} extra flight${moreFlights.length === 1 ? '' : 's'}`;
+          moreHtml = `
+            <div id="${moreId}" class="hidden max-h-[34rem] overflow-y-auto pr-1 space-y-2.5 pt-1">
+              ${moreFlights.map(renderFlightCard).join('')}
+            </div>
+            <button
+              type="button"
+              data-target="${moreId}"
+              data-show-label="${escapeHtml(showLabel)}"
+              data-hide-label="${escapeHtml(hideLabel)}"
+              class="toggle-more-flights-btn w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-xs font-semibold text-slate-700 hover:text-blue-700 transition flex items-center justify-center gap-1.5"
+            >
+              <span class="toggle-label">${escapeHtml(showLabel)}</span>
+              <svg class="toggle-chevron w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          `;
+        }
         flightsHtml = `
           <div class="space-y-2.5">
-            ${data.flights.map(renderFlightCard).join('')}
+            ${topFlights.map(renderFlightCard).join('')}
+            ${moreHtml}
           </div>
         `;
       }
@@ -811,7 +858,7 @@
       chatScroll.scrollTop = chatScroll.scrollHeight;
     }
 
-    function renderTrace(searchState, trace, flightsCount) {
+    function renderTrace(searchState, trace, flightsCount, moreCount = 0) {
       const tools = trace.tools_called || [];
       traceCountPill.textContent = String(tools.length);
 
@@ -959,7 +1006,7 @@
             </div>
             <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
               <div class="text-[11px] text-slate-400">Shown</div>
-              <div class="text-base font-semibold text-slate-900">${flightsCount}</div>
+              <div class="text-base font-semibold text-slate-900">${flightsCount}${moreCount ? `<span class="text-xs font-normal text-slate-400"> +${moreCount}</span>` : ''}</div>
             </div>
           </div>
           ${reasonsHtml}
@@ -1010,7 +1057,7 @@
           lastSearchState = data.search_state || {};
           if (data.fallback_notice) showFallbackBanner(data.fallback_notice);
           appendAgentTurn(data);
-          renderTrace(data.search_state, data.debug_trace, (data.flights || []).length);
+          renderTrace(data.search_state, data.debug_trace, (data.flights || []).length, (data.more_flights || []).length);
           refinementBar.classList.remove('hidden');
         }
       } catch (err) {

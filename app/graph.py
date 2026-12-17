@@ -17,7 +17,7 @@ from app.flights_client import FlightClient
 from app.llm import extract_intent, llm_unavailable_message, synthesize_response
 from app.ranking import (
     merge_intent_patch,
-    rank_flights,
+    rank_flights_with_overflow,
     resolve_destinations,
     sanitize_intent_patch,
 )
@@ -46,6 +46,7 @@ class AgentGraphState(TypedDict, total=False):
     clarification_question: str | None
     fetched_flights: list[FlightOption]
     ranked_flights: list[FlightOption]
+    more_flights: list[FlightOption]
     fallback_notice: str | None
     answer: str
     debug_trace: DebugTrace
@@ -250,7 +251,7 @@ def build_flight_agent_graph(
         state = graph_state["search_state"]
         trace = graph_state["debug_trace"].model_copy(deep=True)
 
-        ranked, filter_reasons = rank_flights(
+        ranked, more, filter_reasons = rank_flights_with_overflow(
             state=state,
             flights=graph_state.get("fetched_flights", []),
             max_results=settings.max_results_returned,
@@ -258,7 +259,11 @@ def build_flight_agent_graph(
 
         trace.filter_reasons = filter_reasons
         trace.flights_filtered_out = sum(filter_reasons.values())
-        return {"ranked_flights": ranked, "debug_trace": trace}
+        return {
+            "ranked_flights": ranked,
+            "more_flights": more,
+            "debug_trace": trace,
+        }
 
     def respond_node(graph_state: AgentGraphState) -> dict[str, Any]:
         state = graph_state["search_state"]

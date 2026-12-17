@@ -120,6 +120,7 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
             needs_clarification=bool(result.get("needs_clarification", False)),
             search_state=updated_state,
             flights=result.get("ranked_flights", []),
+            more_flights=result.get("more_flights", []),
             fallback_notice=result.get("fallback_notice"),
             debug_trace=result.get(
                 "debug_trace",
