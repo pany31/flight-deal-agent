@@ -1,4 +1,4 @@
-"""Lazy-loaded Click-to-Itinerary engine with SQLite caching and deterministic mock plans.
+"""Lazy-loaded Click-to-Itinerary engine with SQLite caching and city-smart transport advice.
 
 Never invoked during /chat — only triggered on demand via POST /itinerary when a user
 clicks "Plan This Trip" on a flight card.
@@ -20,11 +20,11 @@ from app.links import build_booking_links
 from app.llm import LLMUnavailableError, invoke_with_fallback, resolve_llm_mode
 from app.schemas import (
     DayPlan,
+    DayTrip,
     ItineraryPlan,
     ItineraryRequest,
     ItineraryResponse,
     NeighborhoodRecommendation,
-    TrainDayTrip,
 )
 from app.usage import UsageTracker
 
@@ -37,9 +37,20 @@ Rules:
    `num_days` entries in `daily_plan`, numbered 1..num_days).
 2. Keep each day practical and geographically grouped (2-3 concrete highlights per day — no fluff).
 3. Account for the `travel_month_name` seasonality (weather, daylight, seasonal highlights).
-4. Include 1-2 realistic nearby `train_day_trips` with accurate approximate rail travel times.
-5. Include 2-3 `recommended_neighborhoods` explaining who each area fits best.
-6. NEVER include URLs or affiliate links — booking links are attached separately by the backend.
+4. `getting_around` & `recommended_ground_transport`: Recommend what ACTUALLY works best in
+   this city!
+   - Use "transit_and_rail" for rail/metro-first cities (e.g., Lisbon, Madrid, Berlin, Tokyo,
+     Paris, London) where no rental car is needed.
+   - Use "car_rental" for car-oriented cities (e.g., Las Vegas, Phoenix, Los Angeles, Orlando,
+     Cancún/Riviera Maya) where driving, rideshare, or guided shuttles make sense (do NOT
+     invent nonexistent trains!).
+   - Use "mixed" when both rail/transit and driving are genuinely useful.
+5. `day_trips`: Suggest 1-2 realistic nearby excursions using the ACTUAL best `transport_mode`
+   for this city (e.g., "Car rental / guided tour" for Las Vegas -> Red Rock Canyon or Hoover
+   Dam; "Regional train" for Lisbon -> Sintra; "Ferry" for coastal islands). Never force trains
+   where trains don't exist or aren't practical.
+6. Include 2-3 `recommended_neighborhoods` explaining who each area fits best.
+7. NEVER include URLs or affiliate links — booking links are attached separately by the backend.
 """
 
 
@@ -49,11 +60,73 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
     code = airport.upper().strip()
 
     catalog: dict[str, dict[str, Any]] = {
+        "LAS": {
+            "summary": (
+                f"A {num_days}-day {month_name} Las Vegas trip balancing Strip shows, great "
+                "dining, Arts District lounges, and effortless desert nature right outside town."
+            ),
+            "getting_around": (
+                "Walk or use rideshare/monorail along the Strip; rent a car or book a guided "
+                "shuttle for Red Rock Canyon, Hoover Dam, or Valley of Fire."
+            ),
+            "transport": "car_rental",
+            "days": [
+                ("Strip Arrival & Evening Spectacle", [
+                    "Check in, stroll the Bellagio Conservatory & Fountains, and catch a show",
+                    "Late dinner in Chinatown or along the center Strip",
+                ]),
+                ("Red Rock Canyon & Arts District", [
+                    "Morning 25-minute drive along the Red Rock Canyon Scenic Loop",
+                    "Afternoon breweries, vintage shops, and dinner in the Arts District",
+                ]),
+                ("Fremont Street, Neon Museum & Departure", [
+                    "Guided walk at the Neon Museum and coffee downtown",
+                    "Pool time or brunch before heading back to LAS",
+                ]),
+            ],
+            "day_trips": [
+                DayTrip(
+                    place="Red Rock Canyon National Conservation Area",
+                    transport_mode="Car rental / rideshare",
+                    travel_time="25 min drive west",
+                    why_go=(
+                        "Dramatic sandstone cliffs, 13-mile scenic drive, and easy desert hikes."
+                    ),
+                ),
+                DayTrip(
+                    place="Hoover Dam & Valley of Fire State Park",
+                    transport_mode="Car rental or guided tour",
+                    travel_time="45–60 min drive",
+                    why_go=(
+                        "Iconic Art Deco engineering landmark and glowing red-rock desert vistas."
+                    ),
+                ),
+            ],
+            "neighborhoods": [
+                NeighborhoodRecommendation(
+                    name="Center Strip",
+                    vibe="Walkable, iconic, high-energy",
+                    why_stay="Steps from Bellagio, Cosmopolitan, top shows, and dining.",
+                ),
+                NeighborhoodRecommendation(
+                    name="Downtown / Arts District",
+                    vibe="Local, retro, food & craft cocktails",
+                    why_stay=(
+                        "Lower hotel rates, walkable indie restaurants, and classic Vegas charm."
+                    ),
+                ),
+            ],
+        },
         "LIS": {
             "summary": (
                 f"A {num_days}-day {month_name} Lisbon getaway blending hilltop tiled districts, "
                 "Atlantic viewpoints, and effortless regional rail excursions."
             ),
+            "getting_around": (
+                "Skip the rental car — Lisbon's metro, trams, rideshares, and frequent CP "
+                "commuter trains to Sintra and Cascais make everything easy on foot."
+            ),
+            "transport": "transit_and_rail",
             "days": [
                 ("Alfama & Riverfront Arrival", [
                     "Walk through Alfama's alleys to Miradouro de Santa Luzia",
@@ -84,14 +157,16 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
                     "Last-minute ceramics shopping before heading to LIS",
                 ]),
             ],
-            "trains": [
-                TrainDayTrip(
-                    city="Sintra",
+            "day_trips": [
+                DayTrip(
+                    place="Sintra",
+                    transport_mode="Regional train",
                     travel_time="40 min from Rossio Station",
                     why_go="Hilltop romantic palaces, misty forests, and Moorish castle walls.",
                 ),
-                TrainDayTrip(
-                    city="Cascais",
+                DayTrip(
+                    place="Cascais",
+                    transport_mode="Coastal train",
                     travel_time="40 min from Cais do Sodré",
                     why_go="Walkable Atlantic beach town with coastal bike paths and seafood.",
                 ),
@@ -121,6 +196,11 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
                 f"A {num_days}-day {month_name} Berlin trip pairing Cold War landmarks, great "
                 "museums, café-lined canals, and an easy palace day trip."
             ),
+            "getting_around": (
+                "Use Berlin's U-Bahn, S-Bahn, and regional RE trains — fast, frequent, and "
+                "direct from BER airport and to Potsdam."
+            ),
+            "transport": "transit_and_rail",
             "days": [
                 ("Mitte Landmarks & Canal Walk", [
                     "Brandenburg Gate, Memorial to the Murdered Jews of Europe, and Reichstag dome",
@@ -151,17 +231,19 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
                     "Express FEX train from Hauptbahnhof to BER",
                 ]),
             ],
-            "trains": [
-                TrainDayTrip(
-                    city="Potsdam",
-                    travel_time="35 min via RE1 / S7",
+            "day_trips": [
+                DayTrip(
+                    place="Potsdam",
+                    transport_mode="Regional train (RE1 / S7)",
+                    travel_time="35 min",
                     why_go=(
                         "UNESCO Prussian palaces, Sanssouci gardens, and historic Dutch Quarter."
                     ),
                 ),
-                TrainDayTrip(
-                    city="Leipzig",
-                    travel_time="1h 15m via ICE high-speed rail",
+                DayTrip(
+                    place="Leipzig",
+                    transport_mode="ICE high-speed rail",
+                    travel_time="1h 15m",
                     why_go="Vibrant arts district (Spinnerei), Bach heritage, and grand arcades.",
                 ),
             ],
@@ -194,6 +276,11 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
                 f"A {num_days}-day {month_name} Madrid itinerary balancing Golden Triangle art "
                 "museums, tapas crawls, Retiro Park, and high-speed medieval rail day trips."
             ),
+            "getting_around": (
+                "Central Madrid is super walkable with an extensive Metro; Atocha and Chamartín "
+                "offer 30-minute high-speed trains to Toledo and Segovia."
+            ),
+            "transport": "transit_and_rail",
             "days": [
                 ("Sol, Plaza Mayor & La Latina", [
                     "Historic center walk from Plaza Mayor to Mercado de San Miguel",
@@ -224,15 +311,17 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
                     "Airport Express bus or Metro Line 8 to MAD",
                 ]),
             ],
-            "trains": [
-                TrainDayTrip(
-                    city="Toledo",
-                    travel_time="33 min via AVE from Atocha",
+            "day_trips": [
+                DayTrip(
+                    place="Toledo",
+                    transport_mode="AVE high-speed train",
+                    travel_time="33 min from Atocha",
                     why_go="Dramatic hilltop medieval capital with three-culture architecture.",
                 ),
-                TrainDayTrip(
-                    city="Segovia",
-                    travel_time="28 min via AVANT from Chamartín",
+                DayTrip(
+                    place="Segovia",
+                    transport_mode="AVANT high-speed train",
+                    travel_time="28 min from Chamartín",
                     why_go="Monumental Roman Aqueduct and fairytale Alcázar castle.",
                 ),
             ],
@@ -278,32 +367,34 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
         ]
         return ItineraryPlan(
             trip_summary=entry["summary"],
+            getting_around=entry["getting_around"],
+            recommended_ground_transport=entry["transport"],
             daily_plan=days_out,
-            train_day_trips=entry["trains"],
+            day_trips=entry["day_trips"],
             recommended_neighborhoods=entry["neighborhoods"],
         )
 
     # Generic realistic fallback for any other airport/city
     generic_templates = [
-        ("Arrival & Historic Core", [
+        ("Arrival & Core Neighborhoods", [
             f"Check in and take an orientation walk through central {city}",
-            "Casual local dinner in a walkable neighborhood",
+            "Casual local dinner in a lively neighborhood",
         ]),
-        ("Signature Museums & Landmarks", [
-            f"Visit {city}'s headline museum or landmark early to beat crowds",
-            "Afternoon café stop and waterfront or park stroll",
+        ("Signature Sights & Landmarks", [
+            f"Visit {city}'s headline landmark or museum early to beat crowds",
+            "Afternoon café stop and park or waterfront stroll",
         ]),
-        ("Neighborhood Markets & Food", [
-            f"Explore a morning food market in {city}",
-            "Walk an artsy residential district and enjoy dinner",
+        ("Local Markets & Food Scene", [
+            f"Explore a morning market or popular food district in {city}",
+            "Walk a residential neighborhood and enjoy local dining",
         ]),
-        ("Regional Rail Day Trip", [
-            f"Take a scenic morning train from {city} to a nearby historic town",
+        ("Nearby Excursion", [
+            f"Head out from {city} to a scenic nearby town or natural landmark",
             "Return in the evening for a relaxed local meal",
         ]),
-        ("Architecture, Parks & Views", [
+        ("Views, Culture & Shopping", [
             f"Guided walking tour or viewpoint overlooking {city}",
-            "Shopping for local crafts and sunset aperitivo",
+            "Browse local shops and unwind at sunset",
         ]),
     ]
     days_out = [
@@ -324,27 +415,33 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
     ]
     return ItineraryPlan(
         trip_summary=(
-            f"A balanced {num_days}-day {month_name} trip to {city} ({code}) focused on walkable "
-            "neighborhoods, signature sights, local food markets, and regional rail access."
+            f"A balanced {num_days}-day {month_name} trip to {city} ({code}) focused on "
+            "great neighborhoods, signature sights, local food, and a practical nearby excursion."
         ),
+        getting_around=(
+            f"Use local transit or rideshare within central {city}, and consider a rental car "
+            "or guided tour for outlying sights."
+        ),
+        recommended_ground_transport="mixed",
         daily_plan=days_out,
-        train_day_trips=[
-            TrainDayTrip(
-                city=f"Nearby regional town from {city}",
-                travel_time="45–75 min by regional rail",
-                why_go="Easy car-free day trip for historic architecture and slower local pace.",
+        day_trips=[
+            DayTrip(
+                place=f"Scenic nearby town or park outside {city}",
+                transport_mode="Car rental, tour, or regional transit",
+                travel_time="45–75 min",
+                why_go="Easy half- or full-day escape for scenery and a slower local pace.",
             )
         ],
         recommended_neighborhoods=[
             NeighborhoodRecommendation(
                 name=f"Central {city}",
-                vibe="Walkable, transit-connected",
-                why_stay="Best base for first-time visitors with quick airport and rail access.",
+                vibe="Walkable, well-connected",
+                why_stay="Best base for first-time visitors with quick access to top sights.",
             ),
             NeighborhoodRecommendation(
-                name=f"{city} Old Quarter",
-                vibe="Historic, atmospheric, dining-rich",
-                why_stay="Charming streets, cafés, and easy evening strolls.",
+                name=f"{city} Historic / Arts District",
+                vibe="Atmospheric, dining-rich",
+                why_stay="Great cafés, restaurants, and easy evening strolls.",
             ),
         ],
     )
@@ -362,9 +459,7 @@ def _normalize_day_count(plan: ItineraryPlan, city: str, num_days: int) -> Itine
                 highlights=[f"Explore local cafés, museums, or neighborhoods in {city}"],
             )
         )
-    renumbered = [
-        day.model_copy(update={"day": idx + 1}) for idx, day in enumerate(days)
-    ]
+    renumbered = [day.model_copy(update={"day": idx + 1}) for idx, day in enumerate(days)]
     return plan.model_copy(update={"daily_plan": renumbered})
 
 
@@ -393,56 +488,55 @@ def generate_itinerary(
     is_vip: bool = False,
     llm: Any | None = None,
 ) -> ItineraryResponse:
-    """Generate (or serve cached) structured itinerary + pure-Python affiliate deep links."""
+    """Generate (or serve cached) structured itinerary + city-aware affiliate deep links."""
     airport = request.destination_airport.upper().strip()
     city = request.destination_city.strip() or city_name_for_airport(airport)
     start_iso, end_iso, num_days, travel_month = resolve_trip_dates(
         request.start_date, request.end_date
     )
 
-    booking_links = build_booking_links(
-        destination_city=city,
-        start_date=start_iso,
-        end_date=end_iso,
-        settings=settings,
-    )
+    def _build_response(
+        plan: ItineraryPlan,
+        *,
+        cached: bool,
+        source: Any,
+        fallback_notice: str | None = None,
+    ) -> ItineraryResponse:
+        booking_links = build_booking_links(
+            destination_city=city,
+            destination_airport=airport,
+            start_date=start_iso,
+            end_date=end_iso,
+            settings=settings,
+            ground_transport=plan.recommended_ground_transport,
+        )
+        return ItineraryResponse(
+            destination_city=city,
+            destination_airport=airport,
+            start_date=start_iso,
+            end_date=end_iso,
+            num_days=num_days,
+            travel_month=travel_month,
+            cached=cached,
+            source=source,
+            itinerary=plan,
+            booking_links=booking_links,
+            fallback_notice=fallback_notice,
+        )
 
     # 1. Check SQLite itinerary cache first (free — zero LLM tokens, zero IP usage)
     cached_dict = cache.get_itinerary(airport, num_days, travel_month)
     if cached_dict is not None:
         plan = _normalize_day_count(ItineraryPlan.model_validate(cached_dict), city, num_days)
-        return ItineraryResponse(
-            destination_city=city,
-            destination_airport=airport,
-            start_date=start_iso,
-            end_date=end_iso,
-            num_days=num_days,
-            travel_month=travel_month,
-            cached=True,
-            source="cache",
-            itinerary=plan,
-            booking_links=booking_links,
-        )
+        return _build_response(plan, cached=True, source="cache")
 
     # 2. Decide mock vs live LLM (with per-IP daily uncached itinerary cap)
     llm_mode = resolve_llm_mode(settings, llm)
-    fallback_notice: str | None = None
 
     if settings.mock_mode and llm_mode != "openrouter":
         plan = _curated_mock_itinerary(city, airport, num_days, travel_month)
         cache.set_itinerary(airport, num_days, travel_month, plan.model_dump())
-        return ItineraryResponse(
-            destination_city=city,
-            destination_airport=airport,
-            start_date=start_iso,
-            end_date=end_iso,
-            num_days=num_days,
-            travel_month=travel_month,
-            cached=False,
-            source="mock",
-            itinerary=plan,
-            booking_links=booking_links,
-        )
+        return _build_response(plan, cached=False, source="mock")
 
     if llm_mode == "openrouter":
         allowed, limit_notice = usage.check_live_itinerary_allowance(
@@ -450,18 +544,8 @@ def generate_itinerary(
         )
         if not allowed:
             plan = _curated_mock_itinerary(city, airport, num_days, travel_month)
-            return ItineraryResponse(
-                destination_city=city,
-                destination_airport=airport,
-                start_date=start_iso,
-                end_date=end_iso,
-                num_days=num_days,
-                travel_month=travel_month,
-                cached=False,
-                source="mock",
-                itinerary=plan,
-                booking_links=booking_links,
-                fallback_notice=limit_notice,
+            return _build_response(
+                plan, cached=False, source="mock", fallback_notice=limit_notice
             )
 
         payload = json.dumps(
@@ -490,41 +574,21 @@ def generate_itinerary(
         except LLMUnavailableError as exc:
             if settings.mock_mode:
                 plan = _curated_mock_itinerary(city, airport, num_days, travel_month)
-                fallback_notice = (
-                    f"LLM temporarily unavailable ({exc}) — showing curated offline itinerary."
-                )
-                return ItineraryResponse(
-                    destination_city=city,
-                    destination_airport=airport,
-                    start_date=start_iso,
-                    end_date=end_iso,
-                    num_days=num_days,
-                    travel_month=travel_month,
+                return _build_response(
+                    plan,
                     cached=False,
                     source="mock",
-                    itinerary=plan,
-                    booking_links=booking_links,
-                    fallback_notice=fallback_notice,
+                    fallback_notice=(
+                        f"LLM temporarily unavailable ({exc}) — showing curated offline itinerary."
+                    ),
                 )
             raise
 
         plan = _normalize_day_count(raw_plan, city, num_days)
         cache.set_itinerary(airport, num_days, travel_month, plan.model_dump())
         usage.record_live_itinerary(client_ip, is_vip=is_vip)
-        return ItineraryResponse(
-            destination_city=city,
-            destination_airport=airport,
-            start_date=start_iso,
-            end_date=end_iso,
-            num_days=num_days,
-            travel_month=travel_month,
-            cached=False,
-            source="openrouter",
-            itinerary=plan,
-            booking_links=booking_links,
-        )
+        return _build_response(plan, cached=False, source="openrouter")
 
-    # Live mode without OPENROUTER_API_KEY
     raise LLMUnavailableError(
         "OPENROUTER_API_KEY is not set while MOCK_MODE=false; cannot generate live itinerary."
     )

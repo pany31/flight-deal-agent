@@ -227,10 +227,11 @@ class DayPlan(BaseModel):
     highlights: list[str] = Field(default_factory=list)
 
 
-class TrainDayTrip(BaseModel):
-    """Realistic nearby city reachable by train."""
+class DayTrip(BaseModel):
+    """Realistic nearby excursion using whichever transport fits the destination best."""
 
-    city: str
+    place: str
+    transport_mode: str = "Local transport"
     travel_time: str
     why_go: str
 
@@ -247,8 +248,10 @@ class ItineraryPlan(BaseModel):
     """Structured LLM itinerary output (no URLs — links are built in deterministic Python)."""
 
     trip_summary: str
+    getting_around: str = ""
+    recommended_ground_transport: Literal["transit_and_rail", "car_rental", "mixed"] = "mixed"
     daily_plan: list[DayPlan] = Field(default_factory=list)
-    train_day_trips: list[TrainDayTrip] = Field(default_factory=list)
+    day_trips: list[DayTrip] = Field(default_factory=list)
     recommended_neighborhoods: list[NeighborhoodRecommendation] = Field(default_factory=list)
 
 
@@ -266,7 +269,7 @@ class BookingLinkGroups(BaseModel):
 
     book_direct: list[BookingLink] = Field(default_factory=list)
     more_stays: list[BookingLink] = Field(default_factory=list)
-    trains_and_tours: list[BookingLink] = Field(default_factory=list)
+    getting_around_and_tours: list[BookingLink] = Field(default_factory=list)
 
 
 class ItineraryRequest(BaseModel):

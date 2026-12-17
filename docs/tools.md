@@ -52,11 +52,11 @@ In live mode (`MOCK_MODE=false`), `FlightClient` calls `https://serpapi.com/sear
 
 Constructs pre-filled URLs deterministically from `(destination_city, start_date, end_date)` and appends affiliate tracking parameters ONLY when the corresponding `.env` variable is non-empty:
 
-| Group | Providers | Env Vars |
+| Group | Providers | Exact Date Format & Env Vars |
 | --- | --- | --- |
-| **Book Direct (Hotels)** | Marriott, Hilton, IHG Hotels | `AFFILIATE_MARRIOTT_ID`, `AFFILIATE_HILTON_ID`, `AFFILIATE_IHG_ID` |
-| **More Stays** | Booking.com, Vrbo | `AFFILIATE_BOOKING_AID`, `AFFILIATE_VRBO_ID` |
-| **Trains, Tours & Essentials** | Omio Trains, Viator Tours, Airalo eSIM | `AFFILIATE_OMIO_ID`, `AFFILIATE_VIATOR_ID`, `AFFILIATE_AIRALO_ID` |
+| **Book Direct (Hotels)** | Marriott (`MM/DD/YYYY`), Hilton (`YYYY-MM-DD`), IHG (`qCiD` + 0-indexed `qCiMy`) | `AFFILIATE_MARRIOTT_ID`, `AFFILIATE_HILTON_ID`, `AFFILIATE_IHG_ID` |
+| **More Stays** | Booking.com (`checkin`/`checkout`), Vrbo (`startDate`/`endDate` + `d1`/`d2`) | `AFFILIATE_BOOKING_AID`, `AFFILIATE_VRBO_ID` |
+| **Getting Around, Tours & Essentials** | Kayak Car Rentals (car/mixed cities), Omio Trains (rail/mixed cities), Viator, Airalo | `AFFILIATE_OMIO_ID`, `AFFILIATE_VIATOR_ID`, `AFFILIATE_AIRALO_ID` |
 
 Partner affiliate parameter names live in the central `PARTNERS` table in `app/links.py` so they can be adapted to any affiliate network (CJ, Awin, Impact, Partnerize) in one place.
 

@@ -22,6 +22,7 @@ from app.main import create_app
 from app.ranking import expand_date_window, rank_flights, sanitize_intent_patch
 from app.schemas import (
     DayPlan,
+    DayTrip,
     DebugTrace,
     FlightLeg,
     FlightOption,
@@ -29,7 +30,6 @@ from app.schemas import (
     ItineraryPlan,
     NeighborhoodRecommendation,
     SearchState,
-    TrainDayTrip,
 )
 
 
@@ -384,26 +384,70 @@ class TestClarificationAndLLMArchitecture:
 class TestItineraryAndAffiliateLinks:
     """Verify lazy /itinerary endpoint, SQLite itinerary cache, and affiliate deep links."""
 
-    def test_booking_links_clean_without_affiliate_ids(self, mock_settings: Settings) -> None:
+    def test_booking_links_clean_with_exact_partner_date_formats(
+        self, mock_settings: Settings
+    ) -> None:
+        # Rail-oriented city (Lisbon): shows Omio Trains, NOT Car Rentals
         links = build_booking_links(
             destination_city="Lisbon",
-            start_date="2027-03-26",
-            end_date="2027-04-02",
+            destination_airport="LIS",
+            start_date="2027-04-16",
+            end_date="2027-04-19",
             settings=mock_settings,
+            ground_transport="transit_and_rail",
         )
         assert [b.provider for b in links.book_direct] == ["marriott", "hilton", "ihg"]
         assert [b.provider for b in links.more_stays] == ["booking", "vrbo"]
-        assert [b.provider for b in links.trains_and_tours] == ["omio", "viator", "airalo"]
+        assert [b.provider for b in links.getting_around_and_tours] == [
+            "omio",
+            "viator",
+            "airalo",
+        ]
 
-        all_links = links.book_direct + links.more_stays + links.trains_and_tours
+        all_links = links.book_direct + links.more_stays + links.getting_around_and_tours
         assert all(link.has_affiliate is False for link in all_links)
 
-        booking = next(b for b in links.more_stays if b.provider == "booking")
-        qs = parse_qs(urlparse(booking.url).query)
-        assert qs["ss"] == ["Lisbon"]
-        assert qs["checkin"] == ["2027-03-26"]
-        assert qs["checkout"] == ["2027-04-02"]
-        assert "aid" not in qs
+        by_provider = {
+            link.provider: parse_qs(urlparse(link.url).query) for link in all_links
+        }
+        # Marriott requires MM/DD/YYYY
+        assert by_provider["marriott"]["fromDate"] == ["04/16/2027"]
+        assert by_provider["marriott"]["toDate"] == ["04/19/2027"]
+        assert by_provider["marriott"]["roomCount"] == ["1"]
+        # Hilton requires YYYY-MM-DD + room1NumAdults
+        assert by_provider["hilton"]["arrivalDate"] == ["2027-04-16"]
+        assert by_provider["hilton"]["departureDate"] == ["2027-04-19"]
+        assert by_provider["hilton"]["room1NumAdults"] == ["2"]
+        # IHG uses split day + 0-indexed MMYYYY (April -> 032027)
+        assert by_provider["ihg"]["qCiD"] == ["16"]
+        assert by_provider["ihg"]["qCiMy"] == ["032027"]
+        assert by_provider["ihg"]["qCoD"] == ["19"]
+        assert by_provider["ihg"]["qCoMy"] == ["032027"]
+        # Booking.com & Vrbo exact dates
+        assert by_provider["booking"]["checkin"] == ["2027-04-16"]
+        assert by_provider["booking"]["checkout"] == ["2027-04-19"]
+        assert "aid" not in by_provider["booking"]
+        assert by_provider["vrbo"]["startDate"] == ["2027-04-16"]
+        assert by_provider["vrbo"]["endDate"] == ["2027-04-19"]
+        assert by_provider["vrbo"]["d1"] == ["2027-04-16"]
+        assert by_provider["vrbo"]["d2"] == ["2027-04-19"]
+
+        # Car-oriented city (Las Vegas): shows Car Rentals with exact dates, NOT Omio Trains!
+        vegas_links = build_booking_links(
+            destination_city="Las Vegas",
+            destination_airport="LAS",
+            start_date="2027-04-16",
+            end_date="2027-04-19",
+            settings=mock_settings,
+            ground_transport="car_rental",
+        )
+        providers = [b.provider for b in vegas_links.getting_around_and_tours]
+        assert "kayak_cars" in providers
+        assert "omio" not in providers
+        kayak = next(
+            b for b in vegas_links.getting_around_and_tours if b.provider == "kayak_cars"
+        )
+        assert "/cars/LAS/2027-04-16/2027-04-19" in kayak.url
 
     def test_booking_links_append_affiliate_ids_when_configured(self, tmp_path: Path) -> None:
         settings = Settings(
@@ -420,11 +464,13 @@ class TestItineraryAndAffiliateLinks:
         )
         links = build_booking_links(
             destination_city="Lisbon",
+            destination_airport="LIS",
             start_date="2027-03-26",
             end_date="2027-04-02",
             settings=settings,
+            ground_transport="transit_and_rail",
         )
-        all_links = links.book_direct + links.more_stays + links.trains_and_tours
+        all_links = links.book_direct + links.more_stays + links.getting_around_and_tours
         assert all(link.has_affiliate is True for link in all_links)
 
         by_provider = {link.provider: parse_qs(urlparse(link.url).query) for link in all_links}
@@ -455,11 +501,32 @@ class TestItineraryAndAffiliateLinks:
         assert d1["num_days"] == 7
         assert d1["travel_month"] == 3
         assert len(d1["itinerary"]["daily_plan"]) == 7
-        assert len(d1["itinerary"]["train_day_trips"]) >= 1
+        assert len(d1["itinerary"]["day_trips"]) >= 1
+        assert d1["itinerary"]["recommended_ground_transport"] == "transit_and_rail"
         assert len(d1["itinerary"]["recommended_neighborhoods"]) >= 2
         assert len(d1["booking_links"]["book_direct"]) == 3
         assert len(d1["booking_links"]["more_stays"]) == 2
-        assert len(d1["booking_links"]["trains_and_tours"]) == 3
+        assert len(d1["booking_links"]["getting_around_and_tours"]) == 3
+
+        # Las Vegas itinerary must use car/tour day trips (NO trains / NO Omio!)
+        vegas = api_client.post(
+            "/itinerary",
+            json={
+                "destination_city": "Las Vegas",
+                "destination_airport": "LAS",
+                "start_date": "2027-04-16",
+                "end_date": "2027-04-19",
+            },
+        ).json()
+        assert vegas["itinerary"]["recommended_ground_transport"] == "car_rental"
+        assert all(
+            "train" not in dt["transport_mode"].lower()
+            for dt in vegas["itinerary"]["day_trips"]
+        )
+        assert all(
+            link["provider"] != "omio"
+            for link in vegas["booking_links"]["getting_around_and_tours"]
+        )
 
         # Repeat click on same (LIS, 7, month=3) must serve from SQLite cache
         r2 = api_client.post("/itinerary", json=payload)
@@ -480,9 +547,16 @@ class TestItineraryAndAffiliateLinks:
     ) -> None:
         sample_plan = ItineraryPlan(
             trip_summary="3 days in Berlin.",
+            getting_around="Use U-Bahn, S-Bahn, and RE trains.",
+            recommended_ground_transport="transit_and_rail",
             daily_plan=[DayPlan(day=1, title="Mitte", highlights=["Brandenburg Gate"])],
-            train_day_trips=[
-                TrainDayTrip(city="Potsdam", travel_time="35 min", why_go="Sanssouci Palace")
+            day_trips=[
+                DayTrip(
+                    place="Potsdam",
+                    transport_mode="Regional train",
+                    travel_time="35 min",
+                    why_go="Sanssouci Palace",
+                )
             ],
             recommended_neighborhoods=[
                 NeighborhoodRecommendation(name="Mitte", vibe="Central", why_stay="Walkable")

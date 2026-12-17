@@ -42,9 +42,10 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 - Invoked ONLY via `POST /itinerary` on flight card click.
 - Outputs structured Pydantic `ItineraryPlan`:
   1. `trip_summary` (calibrated to exact `num_days` and `travel_month`)
-  2. `daily_plan` (exact `num_days` entries, practical pacing, 2–3 highlights/day)
-  3. `train_day_trips` (1–2 realistic nearby rail excursions with travel time)
-  4. `recommended_neighborhoods` (2–3 areas to stay with vibe and rationale)
+  2. `getting_around` + `recommended_ground_transport` (`transit_and_rail`, `car_rental`, or `mixed` — tailored realistically to that city)
+  3. `daily_plan` (exact `num_days` entries, practical pacing, 2–3 highlights/day)
+  4. `day_trips` (1–2 realistic nearby excursions using the actual best `transport_mode` for that city — car rental/tour for Vegas, regional rail for Lisbon, ferry for islands)
+  5. `recommended_neighborhoods` (2–3 areas to stay with vibe and rationale)
 - **Never outputs URLs** — pre-filled affiliate booking links are attached deterministically by `app/links.py`.
 
 ---

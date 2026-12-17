@@ -48,7 +48,7 @@ class SQLiteFlightCache:
             )
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS itinerary_cache (
+                CREATE TABLE IF NOT EXISTS itinerary_cache_v2 (
                     destination_airport TEXT NOT NULL,
                     num_days INTEGER NOT NULL,
                     travel_month INTEGER NOT NULL,
@@ -227,7 +227,7 @@ class SQLiteFlightCache:
             row = conn.execute(
                 """
                 SELECT payload_json, fetched_at
-                FROM itinerary_cache
+                FROM itinerary_cache_v2
                 WHERE destination_airport = ? AND num_days = ? AND travel_month = ?
                 """,
                 (airport, int(num_days), int(travel_month)),
@@ -257,7 +257,7 @@ class SQLiteFlightCache:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO itinerary_cache
+                INSERT OR REPLACE INTO itinerary_cache_v2
                     (destination_airport, num_days, travel_month, payload_json, fetched_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
@@ -309,6 +309,6 @@ class SQLiteFlightCache:
         """Remove all cached flights, itineraries, and sessions."""
         with self._connect() as conn:
             conn.execute("DELETE FROM flight_cache_v2")
-            conn.execute("DELETE FROM itinerary_cache")
+            conn.execute("DELETE FROM itinerary_cache_v2")
             conn.execute("DELETE FROM chat_sessions")
             conn.commit()
