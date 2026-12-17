@@ -95,6 +95,7 @@ class FlightClient:
         return_date: str | None = None,
         cabin: str = "economy",
         allow_network: bool = True,
+        allow_deep_retry: bool = True,
         force_mock: bool = False,
     ) -> tuple[list[FlightOption], str, str | None]:
         """Return (flights, trace_event, error_message_or_none)."""
@@ -152,31 +153,39 @@ class FlightClient:
             "travel_class": TRAVEL_CLASS_MAP.get(cabin, 1),
             "currency": "USD",
             "hl": "en",
+            "gl": "us",
             "api_key": self.settings.serpapi_api_key.strip(),
         }
         if effective_return:
             params["return_date"] = effective_return
 
-        try:
-            with httpx.Client(timeout=15.0) as client:
-                response = client.get(SERPAPI_ENDPOINT, params=params)
-                response.raise_for_status()
-                payload = response.json()
-        except httpx.HTTPStatusError as exc:
-            detail = self._extract_http_error_detail(exc.response)
-            err = redact_secrets(
-                f"SerpApi HTTP {exc.response.status_code} for {o}->{d} on {date_str}: {detail}"
+        payload, err = self._request_serpapi(params, o=o, d=d, date_str=date_str, timeout=15.0)
+        used_deep_retry = False
+
+        if (
+            allow_deep_retry
+            and payload is not None
+            and self._is_empty_scrape_error(payload)
+        ):
+            deep_params = {**params, "deep_search": "true"}
+            deep_payload, deep_err = self._request_serpapi(
+                deep_params, o=o, d=d, date_str=date_str, timeout=25.0
             )
-            return [], f"serpapi_error:{route_tag}", err
-        except Exception as exc:
-            err = redact_secrets(
-                f"SerpApi request failed for {o}->{d} on {date_str}: {exc.__class__.__name__}"
-            )
-            return [], f"serpapi_error:{route_tag}", err
+            used_deep_retry = True
+            if deep_err is None and deep_payload is not None:
+                payload = deep_payload
+                err = None
+            elif deep_err is not None:
+                err = deep_err
+
+        if err is not None or payload is None:
+            event_prefix = "serpapi_deep_error" if used_deep_retry else "serpapi_error"
+            return [], f"{event_prefix}:{route_tag}", err or f"SerpApi failed for {o}->{d}"
 
         if "error" in payload:
             err = redact_secrets(f"SerpApi returned error for {o}->{d}: {payload['error']}")
-            return [], f"serpapi_error:{route_tag}", err
+            event_prefix = "serpapi_deep_error" if used_deep_retry else "serpapi_error"
+            return [], f"{event_prefix}:{route_tag}", err
 
         flights = self._parse_serpapi_response(
             payload=payload,
@@ -196,7 +205,41 @@ class FlightClient:
             trip_type=trip_type,
             cabin=cabin,
         )
-        return flights, f"serpapi_fetch:{route_tag}", None
+        event_prefix = "serpapi_deep_fetch" if used_deep_retry else "serpapi_fetch"
+        return flights, f"{event_prefix}:{route_tag}", None
+
+    @staticmethod
+    def _is_empty_scrape_error(payload: dict[str, Any]) -> bool:
+        """True when SerpApi's fast scrape returned an empty Google Flights result error."""
+        raw_err = str(payload.get("error") or "").lower()
+        return "hasn't returned any results" in raw_err or "no results" in raw_err
+
+    def _request_serpapi(
+        self,
+        params: dict[str, Any],
+        *,
+        o: str,
+        d: str,
+        date_str: str,
+        timeout: float,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """Execute one SerpApi HTTP GET with secret-redacted error handling."""
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                response = client.get(SERPAPI_ENDPOINT, params=params)
+                response.raise_for_status()
+                return response.json(), None
+        except httpx.HTTPStatusError as exc:
+            detail = self._extract_http_error_detail(exc.response)
+            err = redact_secrets(
+                f"SerpApi HTTP {exc.response.status_code} for {o}->{d} on {date_str}: {detail}"
+            )
+            return None, err
+        except Exception as exc:
+            err = redact_secrets(
+                f"SerpApi request failed for {o}->{d} on {date_str}: {exc.__class__.__name__}"
+            )
+            return None, err
 
     @staticmethod
     def _coerce_cached_option(item: dict[str, Any]) -> FlightOption:

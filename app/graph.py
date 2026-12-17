@@ -24,7 +24,13 @@ from app.ranking import (
 from app.schemas import DebugTrace, FlightOption, IntentPatch, SearchState
 from app.usage import UsageTracker
 
-NETWORK_EVENT_PREFIXES = ("serpapi_fetch", "serpapi_error", "mock_fetch")
+NETWORK_EVENT_PREFIXES = (
+    "serpapi_fetch",
+    "serpapi_error",
+    "serpapi_deep_fetch",
+    "serpapi_deep_error",
+    "mock_fetch",
+)
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -162,6 +168,10 @@ def build_flight_agent_graph(
         # All-or-nothing live quota pre-check: never mix live and mock flights in one turn.
         force_mock = False
         fallback_notice: str | None = None
+        daily_cap = settings.daily_hard_cap if is_vip else settings.daily_serpapi_limit
+        global_calls_before = (
+            usage.get_global_serpapi_calls() if not settings.mock_mode else 0
+        )
         if not settings.mock_mode and planned_queries:
             uncached_needed = client.count_uncached_lookups(
                 planned_queries,
@@ -189,6 +199,10 @@ def build_flight_agent_graph(
             if q_key in seen:
                 continue
             seen.add(q_key)
+            can_deep_retry = (
+                (trace.flight_api_calls + 2 <= turn_budget)
+                and (global_calls_before + live_serpapi_calls_made + 2 <= daily_cap)
+            )
             flights, event, err = client.search_flights(
                 o,
                 d,
@@ -197,13 +211,18 @@ def build_flight_agent_graph(
                 return_date=state.return_date,
                 cabin=state.cabin,
                 allow_network=trace.flight_api_calls < turn_budget,
+                allow_deep_retry=can_deep_retry,
                 force_mock=force_mock,
             )
             trace.tools_called.append(event)
-            if event.startswith(NETWORK_EVENT_PREFIXES):
+            if event.startswith(("serpapi_deep_fetch", "serpapi_deep_error")):
+                trace.flight_api_calls += 2
+                live_serpapi_calls_made += 2
+            elif event.startswith(("serpapi_fetch", "serpapi_error")):
                 trace.flight_api_calls += 1
-            if event.startswith("serpapi_fetch") or event.startswith("serpapi_error"):
                 live_serpapi_calls_made += 1
+            elif event.startswith("mock_fetch"):
+                trace.flight_api_calls += 1
             elif event.startswith("budget_skipped"):
                 trace.flight_api_budget_skipped += 1
             if err:

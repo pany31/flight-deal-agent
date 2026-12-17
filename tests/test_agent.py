@@ -317,6 +317,58 @@ class TestClarificationAndLLMArchitecture:
         assert secret not in err
         assert "REDACTED" in redact_secrets(f"https://serpapi.com/search.json?api_key={secret}")
 
+    def test_serpapi_retries_with_deep_search_on_empty_scrape_and_responder_gets_today(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[dict[str, Any]] = []
+
+        def fake_get(self: Any, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+            assert params is not None
+            calls.append(dict(params))
+            req = httpx.Request("GET", url, params=params)
+            if len(calls) == 1:
+                return httpx.Response(
+                    200,
+                    json={"error": "Google Flights hasn't returned any results for this query."},
+                    request=req,
+                )
+            return httpx.Response(200, json=_mock_serpapi_payload("BOS", "LAS", 299.0), request=req)
+
+        monkeypatch.setattr(httpx.Client, "get", fake_get)
+        settings = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            serpapi_api_key="serp-test-key",
+            sqlite_cache_path=str(tmp_path / "deep.db"),
+        )
+        fake_llm = _ScriptedLLM(
+            structured_outputs=[
+                IntentPatch(
+                    origin="BOS",
+                    destinations=["LAS"],
+                    departure_date="2027-04-16",
+                    trip_length_days=3,
+                )
+            ],
+            replies=["Las Vegas weekend fares found."],
+        )
+        client = TestClient(create_app(settings=settings, llm=fake_llm))
+        r = client.post("/chat", json={"message": "3 day trip to Las Vegas from Boston"})
+        assert r.status_code == 200
+        d = r.json()
+        assert len(calls) == 2
+        assert calls[0]["gl"] == "us"
+        assert "deep_search" not in calls[0]
+        assert calls[1]["deep_search"] == "true"
+        assert d["debug_trace"]["tools_called"][0].startswith("serpapi_deep_fetch:")
+        assert d["debug_trace"]["flight_api_calls"] == 2
+        assert len(d["flights"]) == 1
+        assert d["flights"][0]["price_usd"] == 299.0
+
+        # Confirm responder LLM received `today` so it never suggests past years
+        responder_payload = json.loads(fake_llm.text_calls[0][1].content)
+        assert responder_payload["today"] == date.today().isoformat()
+
     def test_template_response_reports_provider_errors_honestly(self) -> None:
         msg = llm_module.template_response(
             state=SearchState(origin="BOS", destinations=["LIS"]),
