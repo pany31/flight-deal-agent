@@ -54,5 +54,12 @@ Slide-Over Drawer (on "Plan This Trip ->" click):
 
 ---
 
-## 4. VIP Parameter Forwarding
+## 4. Flight Card Hierarchy
+- **Primary Row:** Large, bold departure → arrival times (`text-lg sm:text-xl font-bold tabular-nums`, e.g., `5:30 AM – 1:00 PM` with `+1` superscript for overnight arrivals) opposite the bold `text-2xl` price.
+- **Secondary Details (`text-sm`, high legibility):** Route & destination city (`BOS → LAS · Las Vegas`), optional `Preferred Airline` badge, duration + exact stop/layover airports (`2 stops (STL 1h 05m, DEN 2h 00m)`), airline + flight number + readable dates (`Apr 16 → Apr 19`), and **"Plan This Trip →"** action button.
+- **Expandable Schedule:** Collapsible `<details>` segment breakdown showing every leg's exact departure/arrival times, airports, flight number, duration, and layover duration.
+
+---
+
+## 5. VIP Parameter Forwarding
 If the page URL contains `?vip=<token>`, the frontend automatically forwards it (via both `?vip=` query param and `X-VIP-Token` header) on `/health`, `/chat`, and `/itinerary` calls, and shows a compact `VIP` pill when validated by `/health`.
