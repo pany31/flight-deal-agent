@@ -57,19 +57,31 @@ Rules:
 5. Switching target ("try Portugal instead") -> set the new destination(s) and
    replace_destinations=true. Pure refinements (exclusions, layover, stops, budget) must NOT
    change destinations or destination_region.
-6. Numbers: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" -> max_stops=0;
-   "under $800" -> max_price_usd=800.
-7. Dates: whenever the user mentions ANY timeframe—a season ("summer", "winter"), holiday
+6. Numbers & Sorting: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" -> max_stops=0;
+   "under $800" -> max_price_usd=800; "fastest" -> sort_by="duration"; "fewest stops" ->
+   sort_by="stops".
+7. Airlines & Preferences (CRITICAL distinction):
+   - Soft loyalty/preference ("I am a Delta frequent flyer", "I prefer Delta", "SkyTeam") ->
+     set preferred_airlines=["Delta"] (leaves cheaper alternatives visible for comparison!).
+   - Strict exclusivity ("only Delta", "I need Delta flights", "Delta only") ->
+     set required_airlines=["Delta"].
+   - Rejecting an airline ("don't give me Southwest", "no Spirit", "avoid Frontier") ->
+     add_excluded_airlines=["Southwest"].
+   - "any airline" / "show all airlines" -> clear_airline_filters=true.
+   - Departure time ("morning flights", "no red-eye") -> departure_time_preference.
+   - Any other open-ended preference ("good legroom", "traveling with kids", "arrive before
+     dinner") -> add_soft_preferences.
+8. Dates: whenever the user mentions ANY timeframe—a season ("summer", "winter"), holiday
    ("Christmas", "Thanksgiving"), relative phrase ("next month", "in 2 months"), month
    ("end of March"), or exact date—set BOTH date_window_text (short English phrase) AND
    departure_date (a concrete future ISO YYYY-MM-DD within 330 days of `today`, preferring a
    Friday when the user gave a fuzzy window like "summer"). If the user mentions trip length
    ("for a week", "10 days"), set trip_length_days (7, 10) and leave return_date null so Python
    computes it. Default trip_type is round_trip; only set trip_type="one_way" if requested.
-8. reset_search=true only for a clearly new, unrelated trip.
-9. clarifying_question: ONLY if, after merging this turn, the departure origin is still unknown
-   (or there is no destination at all): ONE short question in the user's language. Else null.
-10. Never compute or mention prices.
+9. reset_search=true only for a clearly new, unrelated trip.
+10. clarifying_question: ONLY if, after merging this turn, the departure origin is still unknown
+    (or there is no destination at all): ONE short question in the user's language. Else null.
+11. Never compute or mention prices.
 """
 
 
@@ -84,6 +96,10 @@ Hard rules:
 3. NEVER alter, recalculate, or invent prices, durations, layover times, routes, or URLs.
    Copy all numbers verbatim from the provided JSON.
 4. Lead with the best price-vs-convenience trade-offs (cheapest option vs. fastest/nonstop option).
+   If `search_state.preferred_airlines` is set and both preferred and cheaper non-preferred flights
+   are present, highlight the best preferred-airline option AND explicitly note the much cheaper
+   alternative(s) so the traveler can weigh loyalty vs. savings! Also respect any
+   `search_state.soft_preferences` naturally in your commentary.
 5. Explicitly state the assumed defaults in 1 concise line.
 6. Do NOT generate day-by-day itineraries in this chat reply — instead, briefly mention that
    the traveler can click "Plan This Trip" on any flight card for an instant itinerary and

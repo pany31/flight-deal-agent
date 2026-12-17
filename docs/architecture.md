@@ -56,7 +56,8 @@ flowchart TD
   - If a turn exceeds the allowance, the **entire turn** falls back cleanly to Mock Mode (`fallback_notice` returned, never a 429 error) so live and demo flights are never mixed.
 
 ### Node 3: `rank_flights`
-- **Responsibility:** Deterministic filtering (`excluded_countries`, `excluded_airports`, `max_layover_hours`, `max_stops`, `max_price_usd`) and price-first sorting (`price_usd`, `total_duration_minutes`, `stops`).
+- **Responsibility:** Deterministic filtering (`excluded_countries`, `excluded_airports`, `excluded_airlines`, `required_airlines`, `departure_time_preference`, `max_layover_hours`, `max_stops`, `max_price_usd`) and smart ranking (`sort_by`: `price` | `duration` | `stops`).
+- **Preferred-Airline Blend & Carrier Diversity:** When `preferred_airlines` is set (soft preference like *"I am a Delta frequent flyer"*), Python guarantees top preferred-carrier flights (`matches_preferred_airline=True`) appear alongside the cheapest alternatives so an expensive preferred carrier never hides much cheaper fares and vice versa. On general searches, carrier diversity prevents one cheap airline from crowding out all others.
 
 ### Node 4: `respond`
 - **Responsibility:** Summarizes the cheapest vs. fastest trade-offs, states assumed defaults, and invites the user to click **"Plan This Trip →"** on any card or refine their search. Never generates itineraries or URLs during `/chat`.

@@ -115,5 +115,7 @@ def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
         patch.max_stops = 0
     if pm := re.search(r"\b(?:under|below|max)\s*\$\s?(\d{2,5})\b", lower):
         patch.max_price_usd = int(pm.group(1))
+    if "fastest" in lower or "shortest" in lower:
+        patch.sort_by = "duration"
 
     return patch

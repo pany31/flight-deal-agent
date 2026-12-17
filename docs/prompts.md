@@ -23,7 +23,8 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 - Receives `{ today, previous_search_state, pending_clarification, user_message }` and outputs a strict Pydantic `IntentPatch`.
 - Understands any language, typos, and informal wording.
 - Resolves seasons (`"summer"`), holidays (`"Thanksgiving"`), and relative phrases (`"in 2 months"`) relative to `today` into concrete future ISO `departure_date` values (validated in Python against `[today, today + 330 days]`).
-- Maps negative preferences (`"skip France"`, `"not expensive like London or Paris"`) into `add_excluded_countries` / `add_excluded_airports`.
+- Maps negative preferences (`"skip France"`, `"no Southwest"`) into `add_excluded_countries` / `add_excluded_airports` / `add_excluded_airlines`.
+- Distinguishes soft airline loyalty (`"Delta frequent flyer"` → `preferred_airlines`, keeping cheaper alternatives visible) from strict exclusivity (`"only Delta"` → `required_airlines`), and captures open-ended preferences (`"good legroom"`, `"traveling with kids"`) dynamically in `add_soft_preferences`.
 
 ---
 

@@ -36,6 +36,7 @@ class FlightOption(BaseModel):
     max_layover_minutes: int
     cabin: str = "economy"
     trip_type: str = "round_trip"
+    matches_preferred_airline: bool = False
     legs: list[FlightLeg] = Field(default_factory=list)
 
 
@@ -56,6 +57,12 @@ class SearchState(BaseModel):
     max_layover_hours: float | None = None
     max_stops: int | None = None
     max_price_usd: int | None = None
+    preferred_airlines: list[str] = Field(default_factory=list)
+    required_airlines: list[str] = Field(default_factory=list)
+    excluded_airlines: list[str] = Field(default_factory=list)
+    departure_time_preference: Literal["morning", "afternoon", "evening", "no_redeye"] | None = None
+    sort_by: Literal["price", "duration", "stops"] = "price"
+    soft_preferences: list[str] = Field(default_factory=list)
     assumed_defaults: list[str] = Field(default_factory=list)
     # The single clarifying question asked last turn (None if no question is pending).
     pending_clarification: str | None = None
@@ -125,6 +132,42 @@ class IntentPatch(BaseModel):
     )
     max_stops: int | None = Field(default=None, description="Maximum stops (nonstop = 0).")
     max_price_usd: int | None = Field(default=None, description="Maximum price in USD.")
+    preferred_airlines: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Soft airline or alliance preferences (e.g. 'I am a Delta frequent flyer', "
+            "'prefer Star Alliance'). Keeps cheaper alternatives visible for comparison."
+        ),
+    )
+    required_airlines: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Strict airline filter ONLY when the user insists exclusively on specific airlines "
+            "(e.g. 'only Delta', 'I need Delta flights')."
+        ),
+    )
+    add_excluded_airlines: list[str] = Field(
+        default_factory=list,
+        description="Airlines the user explicitly rejects (e.g. 'no Southwest', 'avoid Spirit').",
+    )
+    clear_airline_filters: bool = Field(
+        default=False,
+        description="True if the user says 'any airline' or removes prior airline restrictions.",
+    )
+    departure_time_preference: Literal["morning", "afternoon", "evening", "no_redeye"] | None = (
+        Field(default=None, description="Preferred departure time window if stated.")
+    )
+    sort_by: Literal["price", "duration", "stops"] | None = Field(
+        default=None,
+        description="Sort priority: 'price' (default), 'duration' ('fastest'), or 'stops'.",
+    )
+    add_soft_preferences: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Any other open-ended user preference not covered by structured fields (e.g. "
+            "'good legroom', 'traveling with kids', 'arrive before dinner')."
+        ),
+    )
     clarifying_question: str | None = Field(
         default=None,
         description=(

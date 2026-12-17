@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import re
 from datetime import date, timedelta
+from typing import Any
 
 from app.fixtures import (
     AIRPORT_TO_COUNTRY,
@@ -16,6 +17,46 @@ from app.schemas import FlightOption, IntentPatch, SearchState
 
 DEFAULT_TRIP_DAYS = 7
 MAX_BOOKING_HORIZON_DAYS = 330
+
+AIRLINE_ALIASES: dict[str, tuple[str, ...]] = {
+    "dl": ("delta",),
+    "delta": ("delta",),
+    "wn": ("southwest",),
+    "southwest": ("southwest",),
+    "ua": ("united",),
+    "united": ("united",),
+    "aa": ("american",),
+    "american": ("american",),
+    "b6": ("jetblue",),
+    "jetblue": ("jetblue",),
+    "as": ("alaska",),
+    "alaska": ("alaska",),
+    "nk": ("spirit",),
+    "spirit": ("spirit",),
+    "f9": ("frontier",),
+    "frontier": ("frontier",),
+    "tp": ("tap",),
+    "tap": ("tap",),
+    "lh": ("lufthansa",),
+    "lufthansa": ("lufthansa",),
+    "af": ("air france",),
+    "air france": ("air france",),
+    "kl": ("klm",),
+    "klm": ("klm",),
+    "ba": ("british airways",),
+    "british airways": ("british airways",),
+    "ib": ("iberia",),
+    "iberia": ("iberia",),
+    "lx": ("swiss",),
+    "swiss": ("swiss",),
+    "am": ("aeromexico", "aeroméxico"),
+    "aeromexico": ("aeromexico", "aeroméxico"),
+    "vs": ("virgin atlantic",),
+    "virgin atlantic": ("virgin atlantic",),
+    "skyteam": ("delta", "air france", "klm", "virgin atlantic", "aeromexico", "aeroméxico"),
+    "star alliance": ("united", "lufthansa", "swiss", "austrian", "tap", "air canada"),
+    "oneworld": ("american", "british airways", "iberia", "alaska", "finnair", "aer lingus"),
+}
 
 SEASON_TO_MONTH: dict[str, int] = {
     "spring": 4,
@@ -423,6 +464,56 @@ def merge_intent_patch(
     if patch.max_price_usd is not None:
         base.max_price_usd = patch.max_price_usd
 
+    # Airline preferences, exclusions, time preference, sorting, and dynamic soft preferences
+    if patch.clear_airline_filters:
+        base.preferred_airlines = []
+        base.required_airlines = []
+        base.excluded_airlines = []
+
+    for airline in patch.add_excluded_airlines:
+        clean_name = airline.strip()
+        if clean_name and clean_name.lower() not in {a.lower() for a in base.excluded_airlines}:
+            base.excluded_airlines.append(clean_name)
+
+    if patch.preferred_airlines:
+        for airline in patch.preferred_airlines:
+            clean_name = airline.strip()
+            if clean_name and clean_name.lower() not in {
+                a.lower() for a in base.preferred_airlines
+            }:
+                base.preferred_airlines.append(clean_name)
+
+    if patch.required_airlines:
+        base.required_airlines = _dedupe(
+            [a.strip() for a in patch.required_airlines if a.strip()]
+        )
+        # Also mark required airlines as preferred for clean badge display
+        for airline in base.required_airlines:
+            if airline.lower() not in {a.lower() for a in base.preferred_airlines}:
+                base.preferred_airlines.append(airline)
+
+    # Excluded airlines always win over preferred/required
+    if base.excluded_airlines:
+        base.preferred_airlines = [
+            a
+            for a in base.preferred_airlines
+            if not any(_airline_matches(a, ex) for ex in base.excluded_airlines)
+        ]
+        base.required_airlines = [
+            a
+            for a in base.required_airlines
+            if not any(_airline_matches(a, ex) for ex in base.excluded_airlines)
+        ]
+
+    if patch.departure_time_preference is not None:
+        base.departure_time_preference = patch.departure_time_preference
+    if patch.sort_by is not None:
+        base.sort_by = patch.sort_by
+    for pref in patch.add_soft_preferences:
+        clean_pref = pref.strip()
+        if clean_pref and clean_pref.lower() not in {p.lower() for p in base.soft_preferences}:
+            base.soft_preferences.append(clean_pref)
+
     # Deterministic return_date whenever trip_type is round_trip (7-day default)
     return_note: str | None = None
     if base.trip_type == "round_trip" and base.candidate_dates:
@@ -475,6 +566,51 @@ def merge_intent_patch(
     return base
 
 
+def _airline_matches(flight_airline: str, target: str) -> bool:
+    """Case-insensitive airline / IATA-code / alliance match."""
+    carrier = flight_airline.strip().lower()
+    needle = target.strip().lower()
+    if not carrier or not needle:
+        return False
+    tokens = AIRLINE_ALIASES.get(needle, (needle,))
+    return any(tok in carrier for tok in tokens)
+
+
+def _flight_matches_any_airline(flight: FlightOption, targets: list[str]) -> bool:
+    """True if the flight's operating airline (or any leg airline) matches any target."""
+    if not targets:
+        return False
+    carriers = [flight.airline] + [leg.airline for leg in flight.legs]
+    return any(_airline_matches(c, t) for c in carriers for t in targets)
+
+
+def _departure_hour(flight: FlightOption) -> int | None:
+    """Extract local departure hour (0..23) from the first leg timestamp, if present."""
+    if not flight.legs or not flight.legs[0].departure_time:
+        return None
+    m = re.search(r"[T\s](\d{1,2}):\d{2}", flight.legs[0].departure_time)
+    if not m:
+        return None
+    hour = int(m.group(1))
+    return hour if 0 <= hour <= 23 else None
+
+
+def _matches_departure_window(flight: FlightOption, window: str) -> bool:
+    """Check whether the flight's outbound departure hour matches the requested window."""
+    hour = _departure_hour(flight)
+    if hour is None:
+        return True
+    if window == "morning":
+        return 5 <= hour < 12
+    if window == "afternoon":
+        return 12 <= hour < 18
+    if window == "evening":
+        return 18 <= hour <= 23
+    if window == "no_redeye":
+        return 5 <= hour < 22
+    return True
+
+
 def _check_constraints(
     *,
     flight: FlightOption,
@@ -495,6 +631,19 @@ def _check_constraints(
         if leg.arrival_airport.upper() in excluded_airports:
             return "excluded_transit_airport"
 
+    if state.excluded_airlines and _flight_matches_any_airline(flight, state.excluded_airlines):
+        return "excluded_airline"
+
+    if state.required_airlines and not _flight_matches_any_airline(
+        flight, state.required_airlines
+    ):
+        return "not_required_airline"
+
+    if state.departure_time_preference and not _matches_departure_window(
+        flight, state.departure_time_preference
+    ):
+        return "departure_time_mismatch"
+
     if state.max_layover_hours is not None:
         max_allowed_minutes = int(round(state.max_layover_hours * 60))
         if flight.max_layover_minutes > max_allowed_minutes:
@@ -509,13 +658,50 @@ def _check_constraints(
     return None
 
 
+def _sort_key(flight: FlightOption, sort_by: str) -> tuple[Any, ...]:
+    if sort_by == "duration":
+        return (flight.total_duration_minutes, flight.price_usd, flight.stops, flight.id)
+    if sort_by == "stops":
+        return (flight.stops, flight.price_usd, flight.total_duration_minutes, flight.id)
+    return (flight.price_usd, flight.total_duration_minutes, flight.stops, flight.id)
+
+
+def _select_with_carrier_diversity(
+    ordered: list[FlightOption],
+    limit: int,
+    *,
+    max_per_carrier: int = 2,
+) -> list[FlightOption]:
+    """Keep top options without letting one carrier crowd out all other airlines."""
+    if limit <= 0 or len(ordered) <= limit:
+        return ordered[: max(0, limit)]
+
+    picked: list[FlightOption] = []
+    overflow: list[FlightOption] = []
+    counts: dict[str, int] = {}
+
+    for flight in ordered:
+        carrier = flight.airline.strip().lower()
+        if counts.get(carrier, 0) < max_per_carrier:
+            picked.append(flight)
+            counts[carrier] = counts.get(carrier, 0) + 1
+            if len(picked) == limit:
+                return picked
+        else:
+            overflow.append(flight)
+
+    # Backfill remaining slots in strict sort order if fewer carriers exist
+    needed = limit - len(picked)
+    return picked + overflow[:needed]
+
+
 def rank_flights(
     *,
     state: SearchState,
     flights: list[FlightOption],
     max_results: int = 6,
 ) -> tuple[list[FlightOption], dict[str, int]]:
-    """Deterministically filter flights against SearchState and sort price-first."""
+    """Deterministically filter flights, preserve preferred-vs-cheapest blend, and rank."""
     excluded_airports = get_excluded_airport_set(state)
     filter_reasons: dict[str, int] = {}
     eligible_by_id: dict[str, FlightOption] = {}
@@ -529,10 +715,43 @@ def rank_flights(
         if reason is not None:
             filter_reasons[reason] = filter_reasons.get(reason, 0) + 1
             continue
-        eligible_by_id[flight.id] = flight
+        is_pref = bool(state.preferred_airlines) and _flight_matches_any_airline(
+            flight, state.preferred_airlines
+        )
+        eligible_by_id[flight.id] = flight.model_copy(
+            update={"matches_preferred_airline": is_pref}
+        )
 
-    ranked = sorted(
+    ordered = sorted(
         eligible_by_id.values(),
-        key=lambda f: (f.price_usd, f.total_duration_minutes, f.stops, f.id),
+        key=lambda f: _sort_key(f, state.sort_by),
     )
-    return ranked[:max_results], filter_reasons
+
+    # Soft preferred-airline blend: guarantee preferred carrier options appear alongside
+    # cheaper alternatives so an expensive preferred airline NEVER hides much cheaper fares
+    # and cheaper fares NEVER bury the preferred airline!
+    if state.preferred_airlines and not state.required_airlines:
+        preferred = [f for f in ordered if f.matches_preferred_airline]
+        others = [f for f in ordered if not f.matches_preferred_airline]
+        if preferred and others:
+            pref_slots = min(len(preferred), max(2, max_results // 2))
+            other_slots = max_results - pref_slots
+            picked_pref = preferred[:pref_slots]
+            picked_other = _select_with_carrier_diversity(others, other_slots, max_per_carrier=2)
+            blended = picked_pref + picked_other
+            if len(blended) < max_results:
+                used_ids = {f.id for f in blended}
+                extras = [f for f in ordered if f.id not in used_ids]
+                blended.extend(extras[: max_results - len(blended)])
+            blended.sort(key=lambda f: _sort_key(f, state.sort_by))
+            return blended[:max_results], filter_reasons
+
+    # Strict single-airline search: no diversity cap needed
+    if state.required_airlines:
+        return ordered[:max_results], filter_reasons
+
+    # General search: diversify across airlines so 15 cheap flights on one carrier
+    # don't hide Delta, JetBlue, United, etc.
+    selected = _select_with_carrier_diversity(ordered, max_results, max_per_carrier=2)
+    selected.sort(key=lambda f: _sort_key(f, state.sort_by))
+    return selected, filter_reasons

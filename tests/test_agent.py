@@ -19,10 +19,12 @@ from app.config import Settings
 from app.flights_client import FlightClient, redact_secrets
 from app.links import build_booking_links
 from app.main import create_app
-from app.ranking import expand_date_window, sanitize_intent_patch
+from app.ranking import expand_date_window, rank_flights, sanitize_intent_patch
 from app.schemas import (
     DayPlan,
     DebugTrace,
+    FlightLeg,
+    FlightOption,
     IntentPatch,
     ItineraryPlan,
     NeighborhoodRecommendation,
@@ -762,3 +764,189 @@ class TestCacheAndHealth:
         reset = api_client.delete("/sessions/nonexistent")
         assert reset.status_code == 200
         assert reset.json()["cleared"] is False
+
+
+class TestAirlinePreferencesAndDiversity:
+    """Verify soft preferred-airline blend, strict airline filters, diversity, and soft prefs."""
+
+    @staticmethod
+    def _bos_las_pool() -> list[FlightOption]:
+        """Reproduce the real BOS->LAS pool: 8 cheap Southwest + 2 JetBlue + 2 pricey Delta."""
+        pool: list[FlightOption] = []
+        for idx in range(8):
+            pool.append(
+                FlightOption(
+                    id=f"wn-{idx}",
+                    origin="BOS",
+                    destination="LAS",
+                    destination_city="Las Vegas",
+                    date="2027-04-16",
+                    return_date="2027-04-19",
+                    price_usd=423.0 + idx * 12.0,
+                    airline="Southwest",
+                    total_duration_minutes=520 + idx * 10,
+                    stops=1 if idx % 2 else 2,
+                    max_layover_minutes=90,
+                    legs=[
+                        FlightLeg(
+                            departure_airport="BOS",
+                            arrival_airport="LAS",
+                            departure_time="2027-04-16 09:00",
+                            arrival_time="2027-04-16 14:40",
+                            duration_minutes=520,
+                            airline="Southwest",
+                        )
+                    ],
+                )
+            )
+        for idx, price in enumerate((560.0, 595.0)):
+            pool.append(
+                FlightOption(
+                    id=f"b6-{idx}",
+                    origin="BOS",
+                    destination="LAS",
+                    destination_city="Las Vegas",
+                    date="2027-04-16",
+                    return_date="2027-04-19",
+                    price_usd=price,
+                    airline="JetBlue",
+                    total_duration_minutes=390,
+                    stops=0,
+                    max_layover_minutes=0,
+                    legs=[
+                        FlightLeg(
+                            departure_airport="BOS",
+                            arrival_airport="LAS",
+                            departure_time="2027-04-16 18:30",
+                            arrival_time="2027-04-16 22:00",
+                            duration_minutes=390,
+                            airline="JetBlue",
+                        )
+                    ],
+                )
+            )
+        for idx, price in enumerate((928.0, 1082.0)):
+            pool.append(
+                FlightOption(
+                    id=f"dl-{idx}",
+                    origin="BOS",
+                    destination="LAS",
+                    destination_city="Las Vegas",
+                    date="2027-04-16",
+                    return_date="2027-04-19",
+                    price_usd=price,
+                    airline="Delta",
+                    total_duration_minutes=370 if idx == 0 else 472,
+                    stops=idx,
+                    max_layover_minutes=0 if idx == 0 else 80,
+                    legs=[
+                        FlightLeg(
+                            departure_airport="BOS",
+                            arrival_airport="LAS",
+                            departure_time="2027-04-16 08:15",
+                            arrival_time="2027-04-16 11:25",
+                            duration_minutes=370,
+                            airline="Delta",
+                        )
+                    ],
+                )
+            )
+        return pool
+
+    def test_general_search_diversifies_carriers_so_one_airline_never_crowds_out_others(
+        self,
+    ) -> None:
+        ranked, _ = rank_flights(
+            state=SearchState(origin="BOS", destinations=["LAS"]),
+            flights=self._bos_las_pool(),
+            max_results=6,
+        )
+        airlines = [f.airline for f in ranked]
+        assert airlines[0] == "Southwest"  # Still price-first ($423 first!)
+        assert airlines.count("Southwest") == 2
+        assert "JetBlue" in airlines
+        assert "Delta" in airlines
+
+    def test_soft_delta_preference_shows_both_cheaper_alternatives_and_preferred_delta(
+        self,
+    ) -> None:
+        ranked, _ = rank_flights(
+            state=SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                preferred_airlines=["Delta"],
+            ),
+            flights=self._bos_las_pool(),
+            max_results=6,
+        )
+        # Cheapest alternative ($423 Southwest) is NOT hidden!
+        assert ranked[0].airline == "Southwest"
+        assert ranked[0].price_usd == 423.0
+        assert ranked[0].matches_preferred_airline is False
+
+        # Preferred Delta flights ARE guaranteed to appear and tagged
+        deltas = [f for f in ranked if f.airline == "Delta"]
+        assert len(deltas) == 2
+        assert all(f.matches_preferred_airline is True for f in deltas)
+
+    def test_strict_delta_and_exclude_southwest_filters_hard(self) -> None:
+        ranked, reasons = rank_flights(
+            state=SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                excluded_airlines=["Southwest"],
+                required_airlines=["Delta"],
+            ),
+            flights=self._bos_las_pool(),
+            max_results=6,
+        )
+        assert len(ranked) == 2
+        assert all(f.airline == "Delta" for f in ranked)
+        assert reasons["excluded_airline"] == 8
+        assert reasons["not_required_airline"] == 2
+
+    def test_departure_time_preference_sort_by_duration_and_soft_preferences(
+        self, mock_settings: Settings
+    ) -> None:
+        ranked_evening, reasons = rank_flights(
+            state=SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                departure_time_preference="evening",
+            ),
+            flights=self._bos_las_pool(),
+            max_results=6,
+        )
+        assert len(ranked_evening) == 2
+        assert all(f.airline == "JetBlue" for f in ranked_evening)
+        assert reasons["departure_time_mismatch"] == 10
+
+        ranked_fastest, _ = rank_flights(
+            state=SearchState(origin="BOS", destinations=["LAS"], sort_by="duration"),
+            flights=self._bos_las_pool(),
+            max_results=6,
+        )
+        assert ranked_fastest[0].airline == "Delta"
+        assert ranked_fastest[0].total_duration_minutes == 370
+
+        # Confirm soft_preferences persist cleanly through /chat
+        fake_llm = _ScriptedLLM(
+            structured_outputs=[
+                IntentPatch(
+                    origin="BOS",
+                    destinations=["LIS"],
+                    preferred_airlines=["TAP"],
+                    add_soft_preferences=["good legroom", "traveling with kids"],
+                )
+            ],
+            replies=["TAP and alternative options to Lisbon."],
+        )
+        client = TestClient(create_app(settings=mock_settings, llm=fake_llm))
+        r = client.post(
+            "/chat",
+            json={"message": "BOS to Lisbon, I prefer TAP and need good legroom for kids"},
+        )
+        assert r.status_code == 200
+        state = r.json()["search_state"]
+        assert state["preferred_airlines"] == ["TAP"]
+        assert state["soft_preferences"] == ["good legroom", "traveling with kids"]
