@@ -22,7 +22,9 @@ from app.main import create_app
 from app.ranking import (
     build_quick_refines,
     expand_date_window,
+    find_near_miss_flights,
     generate_trip_title,
+    merge_intent_patch,
     rank_flights,
     rank_flights_with_overflow,
     sanitize_intent_patch,
@@ -1499,3 +1501,111 @@ class TestSessionIsolationAndDynamicSuggestions:
         assert "const debugMode =" in html
         assert "scrollIntoView" in html
         assert "chatScroll.scrollTop = chatScroll.scrollHeight" not in html
+        assert "AED (Dh)" in html
+        assert "appearance-none" in html
+
+    def test_compare_destinations_replaces_stale_region_and_never_truncates_new_cities(
+        self,
+    ) -> None:
+        thailand_state = SearchState(
+            origin="BOM",
+            destination_region="Thailand",
+            destinations=["BKK", "HKT", "CNX"],
+            candidate_dates=["2027-01-01"],
+            return_date="2027-01-08",
+            currency="INR",
+            max_price_usd=50000,
+        )
+        # Even if LLM forgets replace_destinations=True, newly named cities take priority!
+        patch = IntentPatch(destinations=["DPS", "SGN"], replace_destinations=False)
+        merged = merge_intent_patch(thailand_state, patch, max_destinations=3)
+        assert "DPS" in merged.destinations and "SGN" in merged.destinations
+        assert merged.destination_region is None
+
+        # Explicit replace_destinations=True switches cleanly
+        patch_rep = IntentPatch(destinations=["DPS", "SGN", "HAN"], replace_destinations=True)
+        merged_rep = merge_intent_patch(thailand_state, patch_rep, max_destinations=3)
+        assert merged_rep.destinations == ["DPS", "SGN", "HAN"]
+        assert merged_rep.destination_region is None
+
+    def test_prefer_nonstop_blends_and_near_miss_recovers_zero_result_cliff(self) -> None:
+        # Reproduce BOS -> LHR: 2 cheap 1-stops under $750 + 2 nonstops over $750
+        flights = [
+            FlightOption(
+                id="conn-1",
+                origin="BOS",
+                destination="LHR",
+                destination_city="London",
+                date="2027-02-05",
+                return_date="2027-02-10",
+                price_usd=590.0,
+                airline="Icelandair",
+                total_duration_minutes=540,
+                stops=1,
+                max_layover_minutes=95,
+            ),
+            FlightOption(
+                id="conn-2",
+                origin="BOS",
+                destination="LHR",
+                destination_city="London",
+                date="2027-02-05",
+                return_date="2027-02-10",
+                price_usd=640.0,
+                airline="Aer Lingus",
+                total_duration_minutes=510,
+                stops=1,
+                max_layover_minutes=80,
+            ),
+            FlightOption(
+                id="ns-1",
+                origin="BOS",
+                destination="LHR",
+                destination_city="London",
+                date="2027-02-05",
+                return_date="2027-02-10",
+                price_usd=795.0,
+                airline="British Airways",
+                total_duration_minutes=395,
+                stops=0,
+                max_layover_minutes=0,
+            ),
+            FlightOption(
+                id="ns-2",
+                origin="BOS",
+                destination="LHR",
+                destination_city="London",
+                date="2027-02-05",
+                return_date="2027-02-10",
+                price_usd=830.0,
+                airline="Virgin Atlantic",
+                total_duration_minutes=400,
+                stops=0,
+                max_layover_minutes=0,
+            ),
+        ]
+
+        # 1. Soft prefer_nonstop=True under $750 -> shows the 2 under-budget 1-stops (NOT 0!)
+        soft_state = SearchState(
+            origin="BOS",
+            destinations=["LHR"],
+            prefer_nonstop=True,
+            max_price_usd=750,
+        )
+        soft_top, _ = rank_flights(state=soft_state, flights=flights, max_results=6)
+        assert [f.id for f in soft_top] == ["conn-1", "conn-2"]
+
+        # 2. Strict max_stops=0 + max_price_usd=750 -> near-miss surfaces BOTH trade-off sides!
+        strict_state = SearchState(
+            origin="BOS",
+            destinations=["LHR"],
+            max_stops=0,
+            max_price_usd=750,
+        )
+        strict_top, reasons = rank_flights(state=strict_state, flights=flights, max_results=6)
+        assert strict_top == []
+        assert reasons.get("too_many_stops") == 2 and reasons.get("over_budget") == 2
+
+        near_top, _ = find_near_miss_flights(state=strict_state, flights=flights, max_results=6)
+        near_ids = {f.id for f in near_top}
+        assert "conn-1" in near_ids and "ns-1" in near_ids

@@ -219,7 +219,7 @@ SUPPORTED_CURRENCIES: dict[str, str] = {
     "AUD": "A$",
     "JPY": "¥",
     "SGD": "S$",
-    "AED": "AED ",
+    "AED": "Dh ",
     "HKD": "HK$",
     "THB": "฿",
 }

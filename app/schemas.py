@@ -57,6 +57,7 @@ class SearchState(BaseModel):
     cabin: Literal["economy", "premium_economy", "business", "first"] = "economy"
     max_layover_hours: float | None = None
     max_stops: int | None = None
+    prefer_nonstop: bool = False
     max_price_usd: int | None = None
     currency: str = "USD"
     preferred_airlines: list[str] = Field(default_factory=list)
@@ -132,7 +133,20 @@ class IntentPatch(BaseModel):
     max_layover_hours: float | None = Field(
         default=None, description="Maximum layover length in hours."
     )
-    max_stops: int | None = Field(default=None, description="Maximum stops (nonstop = 0).")
+    max_stops: int | None = Field(
+        default=None,
+        description=(
+            "STRICT maximum stops ONLY when user insists ('nonstop only', 'direct only', "
+            "'max 1 stop'). Leave null for soft 'nonstop preferred' (use prefer_nonstop=true)."
+        ),
+    )
+    prefer_nonstop: bool | None = Field(
+        default=None,
+        description=(
+            "True for soft nonstop preference ('nonstop preferred', 'prefer direct') without "
+            "dropping cheaper connecting flights."
+        ),
+    )
     max_price_usd: int | None = Field(
         default=None,
         description=(
@@ -210,6 +224,7 @@ class DebugTrace(BaseModel):
     flights_filtered_out: int = 0
     filter_reasons: dict[str, int] = Field(default_factory=dict)
     vip_active: bool = False
+    near_miss_used: bool = False
     errors: list[str] = Field(default_factory=list)
 
 

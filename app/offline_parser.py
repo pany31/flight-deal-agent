@@ -108,11 +108,19 @@ def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
     elif dm_days := re.search(r"\b(\d{1,2})\s*days?\b", lower):
         patch.trip_length_days = int(dm_days.group(1))
 
-    # Numeric refinements
+    # Numeric refinements & stop preferences
     if lm := re.search(r"layovers?\s+(?:over|longer than|above)\s+(\d+(?:\.\d+)?)\s*h", lower):
         patch.max_layover_hours = float(lm.group(1))
-    if any(k in lower for k in ("nonstop only", "non-stop only", "direct only")):
+    if any(
+        k in lower
+        for k in ("nonstop preferred", "prefer nonstop", "prefer direct", "direct preferred")
+    ):
+        patch.prefer_nonstop = True
+    elif any(k in lower for k in ("nonstop only", "non-stop only", "direct only")):
         patch.max_stops = 0
+    if "compare with" in lower or "instead" in lower:
+        if patch.destinations or patch.destination_region:
+            patch.replace_destinations = True
     if pm := re.search(r"\b(?:under|below|max)\s*\$\s?(\d{2,5})\b", lower):
         patch.max_price_usd = int(pm.group(1))
         patch.currency = "USD"

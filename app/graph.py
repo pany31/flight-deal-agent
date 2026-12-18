@@ -16,6 +16,7 @@ from app.config import Settings
 from app.flights_client import FlightClient
 from app.llm import extract_intent, llm_unavailable_message, synthesize_response
 from app.ranking import (
+    find_near_miss_flights,
     merge_intent_patch,
     rank_flights_with_overflow,
     resolve_destinations,
@@ -252,12 +253,30 @@ def build_flight_agent_graph(
     def rank_flights_node(graph_state: AgentGraphState) -> dict[str, Any]:
         state = graph_state["search_state"]
         trace = graph_state["debug_trace"].model_copy(deep=True)
+        fetched = graph_state.get("fetched_flights", [])
 
         ranked, more, filter_reasons = rank_flights_with_overflow(
             state=state,
-            flights=graph_state.get("fetched_flights", []),
+            flights=fetched,
             max_results=settings.max_results_returned,
         )
+
+        # If real flights were fetched but strict filters dropped all of them, surface the
+        # closest trade-off options (never violating explicit exclusions) so the user isn't stuck.
+        if not ranked and fetched:
+            near_top, near_more = find_near_miss_flights(
+                state=state,
+                flights=fetched,
+                max_results=settings.max_results_returned,
+            )
+            if near_top:
+                ranked = near_top
+                more = near_more
+                trace.near_miss_used = True
+                trace.validation_notes.append(
+                    "No flight matched all strict filters simultaneously; "
+                    "showing closest trade-off options"
+                )
 
         trace.filter_reasons = filter_reasons
         trace.flights_filtered_out = sum(filter_reasons.values())

@@ -54,16 +54,33 @@ Rules:
 4. Negative preferences are EXCLUSIONS, never destinations: "not X", "don't want X",
    "too expensive like X", "except X", "skip X", "avoid X" -> add_excluded_countries /
    add_excluded_airports (IATA codes, e.g. London->LHR, Paris->CDG).
-5. Switching target ("try Portugal instead") -> set the new destination(s) and
-   replace_destinations=true. Pure refinements (exclusions, layover, stops, budget) must NOT
-   change destinations or destination_region.
-6. Numbers, Currency & Sorting: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" ->
-   max_stops=0; "fastest" -> sort_by="duration"; "fewest stops" -> sort_by="stops".
-   CRITICAL Currency rule: if the user explicitly mentions or hints at a local currency
-   ("50000 rupees", "1 lakh rupees", "₹50k", "INR" -> currency="INR", max_price_usd=50000 or
-   100000; "euros"/"€" -> currency="EUR"; "pounds"/"£" -> currency="GBP"; "CAD" -> currency="CAD";
-   "AUD" -> currency="AUD"; "JPY"/"yen" -> currency="JPY"), set `currency` to that 3-letter ISO
-   code AND set `max_price_usd` to the numeric budget in THAT currency (do NOT convert it to USD!).
+5. Destination switches & comparisons (CRITICAL):
+   - Switching target ("try Portugal instead", "focus just on Bangkok", "compare flying into
+     Phuket instead") -> put the new destination IATA code(s) in `destinations` (or single
+     region in `destination_region`) and set `replace_destinations=true`.
+   - Comparing with NEW destinations ("Compare with Bali or Vietnam", "Compare with Miami or
+     San Diego", "What about Tokyo or Seoul?") -> ALWAYS put the newly named destination IATA
+     codes into `destinations` (e.g. "Compare with Bali or Vietnam" -> destinations=["DPS",
+     "SGN", "HAN"], replace_destinations=true; "Compare with Miami or San Diego" ->
+     destinations=["MIA", "SAN"], replace_destinations=true) and leave `destination_region=null`
+     unless all targets belong to one region in the list above. NEVER put destination changes
+     into `add_soft_preferences`!
+   - Pure refinements (exclusions, layover, stops, budget, dates, airlines) must NOT change
+     destinations or destination_region.
+6. Numbers, Stops, Currency & Sorting:
+   - "no layovers over 4 hours" -> max_layover_hours=4; "fastest" -> sort_by="duration";
+     "fewest stops" -> sort_by="stops".
+   - CRITICAL Stops distinction:
+     * Soft preference ("nonstop preferred", "prefer direct flights", "ideally nonstop") ->
+       set `prefer_nonstop=true` and leave `max_stops=null` (keeps cheaper 1-stop fares visible!).
+     * Strict exclusivity ("nonstop only", "direct only", "no stops", "must be nonstop") ->
+       set `max_stops=0`.
+     * Explicit stop cap ("max 1 stop", "allow 1-stop flights") -> set `max_stops=1`.
+   - CRITICAL Currency rule: if the user explicitly mentions or hints at a local currency
+     ("50000 rupees", "1 lakh rupees", "₹50k", "INR" -> currency="INR", max_price_usd=50000 or
+     100000; "euros"/"€" -> currency="EUR"; "pounds"/"£" -> currency="GBP"; "CAD" -> currency="CAD";
+     "AUD" -> currency="AUD"; "JPY"/"yen" -> currency="JPY"), set `currency` to that 3-letter ISO
+     code and `max_price_usd` to the numeric budget in THAT currency (do NOT convert to USD!).
 7. Airlines & Preferences (CRITICAL distinction):
    - Soft loyalty/preference ("I am a Delta frequent flyer", "I prefer Delta", "SkyTeam") ->
      set preferred_airlines=["Delta"] (leaves cheaper alternatives visible for comparison!).
@@ -107,9 +124,12 @@ Hard rules:
    and trip length naturally into the sentence. NEVER start with a robotic "Assumed defaults:"
    prefix.
 5. Then give a concise 2-3 bullet trade-off take (cheapest vs. best timing/fastest — and if
-   `search_state.preferred_airlines` is set alongside cheaper non-preferred fares, highlight
-   both so the traveler sees the exact loyalty-vs-savings trade-off). Do NOT robotically repeat
-   every leg detail that the flight cards already show. Respect `search_state.soft_preferences`.
+   `search_state.preferred_airlines` or `search_state.prefer_nonstop` is set alongside cheaper
+   options, highlight BOTH so the traveler sees the exact savings-vs-convenience trade-off).
+   If `debug_trace.near_miss_used` is true, state plainly up front that no flight met every
+   strict filter simultaneously, and summarize the closest trade-off flights shown below.
+   Do NOT robotically repeat every leg detail that the flight cards already show. Respect
+   `search_state.soft_preferences`.
 6. STRICTLY NO closing follow-up question (never end with "Would you like to...?", "Want to
    refine...?", etc.) and NO generic "click Plan This Trip" sales filler. End cleanly after your
    trade-off take.

@@ -414,14 +414,18 @@ def merge_intent_patch(
         ]
         if patch.replace_destinations or not base.destinations:
             base.destinations = _dedupe(normalized)
+            # Clear stale region label when switching explicitly to new destination airports
+            if patch.replace_destinations:
+                base.destination_region = None
         else:
-            base.destinations = _dedupe(base.destinations + normalized)
+            # Put newly requested destinations FIRST so max_destinations cap never drops them
+            base.destinations = _dedupe(normalized + base.destinations)
         if base.destination_region:
             region_key = base.destination_region.lower()
             region_airports = set(REGION_TO_AIRPORTS.get(region_key, [])) | set(
                 COUNTRY_TO_AIRPORTS.get(region_key, [])
             )
-            if not any(d in region_airports for d in base.destinations):
+            if not all(d in region_airports for d in base.destinations):
                 base.destination_region = None
     elif base.destination_region and (
         patch.add_excluded_countries or patch.add_excluded_airports
@@ -470,6 +474,12 @@ def merge_intent_patch(
         base.max_layover_hours = patch.max_layover_hours
     if patch.max_stops is not None:
         base.max_stops = patch.max_stops
+        if patch.max_stops > 0:
+            base.prefer_nonstop = False
+    if patch.prefer_nonstop is not None:
+        base.prefer_nonstop = patch.prefer_nonstop
+        if patch.prefer_nonstop and patch.max_stops is None and base.max_stops == 0:
+            base.max_stops = None
     if patch.max_price_usd is not None:
         base.max_price_usd = patch.max_price_usd
     if patch.currency is not None:
@@ -759,6 +769,25 @@ def rank_flights_with_overflow(
             top = ordered[:max_results]
     elif state.required_airlines:
         top = ordered[:max_results]
+    elif state.prefer_nonstop and state.max_stops is None:
+        # Soft nonstop preference: surface up to half nonstop + cheaper connecting options
+        nonstops = [f for f in ordered if f.stops == 0]
+        connecting = [f for f in ordered if f.stops > 0]
+        if nonstops and connecting:
+            ns_slots = min(len(nonstops), max(2, max_results // 2))
+            conn_slots = max_results - ns_slots
+            picked_ns = _select_with_carrier_diversity(nonstops, ns_slots, max_per_carrier=2)
+            picked_conn = _select_with_carrier_diversity(connecting, conn_slots, max_per_carrier=2)
+            blended = picked_ns + picked_conn
+            if len(blended) < max_results:
+                used_ids = {f.id for f in blended}
+                extras = [f for f in ordered if f.id not in used_ids]
+                blended.extend(extras[: max_results - len(blended)])
+            blended.sort(key=lambda f: _sort_key(f, state.sort_by))
+            top = blended[:max_results]
+        else:
+            top = _select_with_carrier_diversity(ordered, max_results, max_per_carrier=2)
+            top.sort(key=lambda f: _sort_key(f, state.sort_by))
     else:
         selected = _select_with_carrier_diversity(ordered, max_results, max_per_carrier=2)
         selected.sort(key=lambda f: _sort_key(f, state.sort_by))
@@ -767,6 +796,101 @@ def rank_flights_with_overflow(
     top_ids = {f.id for f in top}
     more = [f for f in ordered if f.id not in top_ids][:max_more]
     return top, more, filter_reasons
+
+
+def find_near_miss_flights(
+    *,
+    state: SearchState,
+    flights: list[FlightOption],
+    max_results: int = 6,
+    max_more: int = 12,
+) -> tuple[list[FlightOption], list[FlightOption]]:
+    """Surface closest trade-off flights when strict filters yield 0 exact matches.
+
+    Always respects explicit exclusions (excluded_countries/airports/airlines) and
+    required_airlines, while relaxing soft trade-offs (max_stops, max_price_usd,
+    max_layover_hours, departure_time_preference) so the user sees actionable options.
+    """
+    excluded_airports = get_excluded_airport_set(state)
+    excluded_countries_lower = {c.lower() for c in state.excluded_countries}
+    candidates: list[tuple[int, float, FlightOption]] = []
+    seen_ids: set[str] = set()
+
+    for flight in flights:
+        if flight.id in seen_ids:
+            continue
+        dest = flight.destination.upper()
+        if dest in excluded_airports:
+            continue
+        dest_country = AIRPORT_TO_COUNTRY.get(dest)
+        if dest_country and dest_country in excluded_countries_lower:
+            continue
+        if any(leg.arrival_airport.upper() in excluded_airports for leg in flight.legs):
+            continue
+        if state.excluded_airlines and _flight_matches_any_airline(flight, state.excluded_airlines):
+            continue
+        if state.required_airlines and not _flight_matches_any_airline(
+            flight, state.required_airlines
+        ):
+            continue
+
+        # Count soft/trade-off violations so closest options rank first
+        violations = 0
+        if state.max_stops is not None and flight.stops > state.max_stops:
+            violations += 1
+        if state.max_price_usd is not None and flight.price_usd > float(state.max_price_usd):
+            violations += 1
+        if state.max_layover_hours is not None:
+            if flight.max_layover_minutes > int(round(state.max_layover_hours * 60)):
+                violations += 1
+        if state.departure_time_preference and not _matches_departure_window(
+            flight, state.departure_time_preference
+        ):
+            violations += 1
+
+        is_pref = bool(state.preferred_airlines) and _flight_matches_any_airline(
+            flight, state.preferred_airlines
+        )
+        seen_ids.add(flight.id)
+        candidates.append(
+            (
+                violations,
+                flight.price_usd,
+                flight.model_copy(update={"matches_preferred_airline": is_pref}),
+            )
+        )
+
+    candidates.sort(key=lambda item: (item[0], item[1], item[2].stops, item[2].id))
+    ordered = [item[2] for item in candidates]
+    if not ordered:
+        return [], []
+
+    # When both nonstop and budget were requested, ensure both sides of the trade-off appear
+    picked: list[FlightOption] = []
+    if state.max_stops == 0 and state.max_price_usd is not None:
+        under_budget_conn = [
+            f for f in ordered if f.stops > 0 and f.price_usd <= float(state.max_price_usd)
+        ]
+        over_budget_ns = [
+            f for f in ordered if f.stops == 0 and f.price_usd > float(state.max_price_usd)
+        ]
+        picked.extend(under_budget_conn[:3])
+        picked.extend(over_budget_ns[:3])
+
+    if len(picked) < max_results:
+        picked_ids = {f.id for f in picked}
+        for f in ordered:
+            if f.id not in picked_ids:
+                picked.append(f)
+                picked_ids.add(f.id)
+                if len(picked) >= max_results:
+                    break
+
+    picked.sort(key=lambda f: _sort_key(f, state.sort_by))
+    top = picked[:max_results]
+    top_ids = {f.id for f in top}
+    more = [f for f in ordered if f.id not in top_ids][:max_more]
+    return top, more
 
 
 def rank_flights(
