@@ -17,7 +17,7 @@ In live mode (`MOCK_MODE=false`), `FlightClient` calls `https://serpapi.com/sear
 | `return_date` | ISO date `YYYY-MM-DD` (always set when `type=1`, defaulting to outbound + 7 days) |
 | `type` | `1` (round-trip, default) or `2` (one-way) |
 | `travel_class` | `1` economy, `2` premium economy, `3` business, `4` first |
-| `currency` / `hl` | `USD` / `en` |
+| `currency` / `hl` | Active `SearchState.currency` (default `USD`, auto-switches to `INR`/`EUR`/`GBP`/etc. from prompt or UI toggle) / `en` |
 
 **Secret Safety:** Every HTTP error extracts SerpApi's clean JSON `error` field and passes through `redact_secrets()` so `api_key=...` is never exposed in `debug_trace.errors` or the UI.
 
@@ -27,8 +27,8 @@ In live mode (`MOCK_MODE=false`), `FlightClient` calls `https://serpapi.com/sear
 
 | Table | Primary Key | Purpose & TTL |
 | --- | --- | --- |
-| `flight_cache_v2` | `(origin, dest, flight_date, return_date, trip_type, cabin)` | 24-hour SerpApi response cache |
-| `itinerary_cache` | `(destination_airport, num_days, travel_month)` | 7-day structured itinerary cache |
+| `flight_cache_v3` | `(origin, dest, flight_date, return_date, trip_type, cabin, currency)` | 24-hour SerpApi response cache (migrated from v2) |
+| `itinerary_cache_v3` | `(destination_airport, num_days, travel_month)` | 7-day structured multi-city itinerary cache |
 | `chat_sessions` | `session_id` | Persistent `SearchState` across server restarts |
 | `ip_daily_usage` | `(usage_date, ip_hash)` | Per-IP daily live search & uncached itinerary counts |
 | `global_daily_usage` | `usage_date` | Global daily live SerpApi call counter |

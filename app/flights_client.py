@@ -60,6 +60,7 @@ class FlightClient:
         trip_type: str = "round_trip",
         return_date: str | None = None,
         cabin: str = "economy",
+        currency: str = "USD",
     ) -> int:
         """Count how many (origin, dest, date) queries are NOT currently in the 24h cache."""
         if self.settings.mock_mode:
@@ -81,6 +82,7 @@ class FlightClient:
                 return_date=eff_return,
                 trip_type=trip_type,
                 cabin=cabin,
+                currency=currency,
             ):
                 uncached += 1
         return uncached
@@ -94,6 +96,7 @@ class FlightClient:
         trip_type: str = "round_trip",
         return_date: str | None = None,
         cabin: str = "economy",
+        currency: str = "USD",
         allow_network: bool = True,
         allow_deep_retry: bool = True,
         force_mock: bool = False,
@@ -102,6 +105,7 @@ class FlightClient:
         o = origin.upper().strip()
         d = dest.upper().strip()
         date_str = flight_date.strip()
+        cur = (currency or "USD").upper().strip()
         effective_return = (
             compute_return_date(date_str, return_date) if trip_type == "round_trip" else None
         )
@@ -121,6 +125,7 @@ class FlightClient:
                 cabin=cabin,
                 trip_type=trip_type,
                 return_date=effective_return,
+                currency=cur,
             )
             return flights, f"mock_fetch:{route_tag}", None
 
@@ -132,9 +137,10 @@ class FlightClient:
             return_date=effective_return,
             trip_type=trip_type,
             cabin=cabin,
+            currency=cur,
         )
         if cached is not None:
-            flights = [self._coerce_cached_option(item) for item in cached]
+            flights = [self._coerce_cached_option(item, currency=cur) for item in cached]
             return flights, f"cache_hit:{route_tag}", None
 
         if not allow_network:
@@ -151,7 +157,7 @@ class FlightClient:
             "outbound_date": date_str,
             "type": 2 if trip_type == "one_way" else 1,
             "travel_class": TRAVEL_CLASS_MAP.get(cabin, 1),
-            "currency": "USD",
+            "currency": cur,
             "hl": "en",
             "gl": "us",
             "api_key": self.settings.serpapi_api_key.strip(),
@@ -195,6 +201,7 @@ class FlightClient:
             return_date=effective_return,
             cabin=cabin,
             trip_type=trip_type,
+            currency=cur,
         )
         self.cache.set(
             o,
@@ -204,6 +211,7 @@ class FlightClient:
             return_date=effective_return,
             trip_type=trip_type,
             cabin=cabin,
+            currency=cur,
         )
         event_prefix = "serpapi_deep_fetch" if used_deep_retry else "serpapi_fetch"
         return flights, f"{event_prefix}:{route_tag}", None
@@ -242,13 +250,15 @@ class FlightClient:
             return None, err
 
     @staticmethod
-    def _coerce_cached_option(item: dict[str, Any]) -> FlightOption:
+    def _coerce_cached_option(item: dict[str, Any], *, currency: str = "USD") -> FlightOption:
         """Coerce current or legacy cached rows (effective_destination -> destination)."""
         data = dict(item)
         if "destination" not in data and "effective_destination" in data:
             data["destination"] = data["effective_destination"]
         if not data.get("destination_city") and data.get("destination"):
             data["destination_city"] = city_name_for_airport(str(data["destination"]))
+        if not data.get("currency"):
+            data["currency"] = currency
         return FlightOption.model_validate(data)
 
     @staticmethod
@@ -272,6 +282,7 @@ class FlightClient:
         return_date: str | None,
         cabin: str,
         trip_type: str,
+        currency: str = "USD",
     ) -> list[FlightOption]:
         """Normalize SerpApi best_flights and other_flights into FlightOption objects."""
         raw_groups = list(payload.get("best_flights") or []) + list(
@@ -323,6 +334,7 @@ class FlightClient:
                     date=flight_date,
                     return_date=return_date,
                     price_usd=float(price),
+                    currency=currency,
                     airline=primary_airline,
                     total_duration_minutes=total_duration,
                     stops=max(len(legs) - 1, 0),

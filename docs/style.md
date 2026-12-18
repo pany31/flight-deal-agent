@@ -26,17 +26,17 @@ A clean, minimalist **light-mode** interface inspired by **Google Flights** and 
 
 ```
 +-------------------------------------------------------------------------+
-| Header: [Trips] Flight Deal Agent | [LIVE/MOCK] [LLM] [VIP] | [+New][Tr]|
+| Header: [Trips] Flight Deal Agent | [LIVE/MOCK][LLM][VIP] | [Cur][+][Tr]|
 +-------------------------------------------------------------------------+
 | (Optional subtle sky-50 info banner when fallback_notice is returned)   |
 +-------------+------------------------------------+----------------------+
-| Saved Trips | Google Flights Top Filter/Sort Bar | Collapsible Drawer:  |
-| Sidebar     | [Sort][Stops][Airlines][Price][Tm] | "Agent Trace"        |
-| - Search    +------------------------------------+ - Language Model     |
-| - Europe    | Chat Thread (Center, max-w-3xl)    | - Active SearchState |
-|   Summer 27 | - Trip Snapshot Graphic            | - Funnel & Defaults  |
-| - Las Vegas | - Flight Cards + Show More toggle  | - Tools & Cache Log  |
-|   Spring 27 | - Dynamic Quick Refine Chips       |                      |
+| Saved Trips | Chat Thread (Center, max-w-3xl)    | Collapsible Drawer:  |
+| Sidebar     | - Concierge Narrative Reveal       | "Agent Trace"        |
+| - Search    | - Trip Snapshot Graphic            | - Language Model     |
+| - Europe    | - Inline Filter & Sort Pill Bar    | - Active SearchState |
+|   Summer 27 |   [Stops][Airlines][Price][Times]  | - Funnel & Defaults  |
+| - Thailand  | - Flight Cards + Show More toggle  | - Tools & Cache Log  |
+|   Jan 2027  | - Vacation-Focused "Explore next"  |                      |
 |             | Sticky Bottom Composer             |                      |
 +-------------+------------------------------------+----------------------+
 
@@ -44,12 +44,14 @@ Slide-Over Drawer (on "Plan This Trip ->" click):
 +--------------------------------------+
 | City (IATA) · Dates · N days [Badge] |
 | - Trip Summary                       |
+| - Suggested Multi-City Route (if 2+) |
+| - Getting Around                     |
 | - Grouped Booking Links:             |
 |   * Book Direct: Marriott/Hilton/IHG |
 |   * More Stays: Booking.com / Vrbo   |
-|   * Trains & Tours: Omio/Viator/Airalo|
-| - Day-by-Day Plan                    |
-| - Easy Train Day Trips               |
+|   * Transport & Tours: Kayak/Omio... |
+| - Day-by-Day Plan (with city tags)   |
+| - Nearby Day Trips & Excursions      |
 | - Where to Stay (Neighborhoods)      |
 +--------------------------------------+
 ```
@@ -62,6 +64,8 @@ Slide-Over Drawer (on "Plan This Trip ->" click):
 - **Trip Snapshot Graphic:** Route header (`BOS ─── ✈ ─── LAS`), destination label, readable dates + trip duration pills, cabin/trip-type badges, and `From $XXX` + total option count.
 - **Flight Card Primary Row:** Large, bold departure → arrival times (`text-lg sm:text-xl font-bold tabular-nums`, e.g., `5:30 AM – 1:00 PM` with `+1` superscript for overnight arrivals) opposite the bold `text-2xl` price.
 - **Secondary Details (`text-sm`, high legibility):** Route & destination city (`BOS → LAS · Las Vegas`), optional `Preferred Airline` badge, duration + exact stop/layover airports (`2 stops (STL 1h 05m, DEN 2h 00m)`), airline + flight number + readable dates (`Apr 16 → Apr 19`), and **"Plan This Trip →"** action button.
+- **Inline Filter & Sort Pill Toolbar:** Positioned directly below the Trip Snapshot and immediately above the Flight Cards with clean popover menus: **Stops**, **Airlines** (strictly populated from the carriers present in the current search with counts and starting fares), **Price** (real draggable range slider from `minPrice` to `maxPrice` in native currency), **Times** (covering all 24 hours: Night / Early AM `12a–5a`, Morning `5a–12p`, Afternoon `12p–6p`, Evening `6p–12a`), and **Sort**.
+- **Header Currency Selector:** Default `USD` (persisted in `localStorage`) with one-click switching (`USD`, `INR`, `EUR`, `GBP`, `CAD`, `AUD`, `JPY`, `SGD`, `AED`, `HKD`, `THB`) plus automatic currency switching when hinted in the chat prompt.
 - **Expandable Schedule & Overflow:** Collapsible `<details>` segment breakdown on each card plus a **"Show N more flights"** scrollable reveal below the top 6 cards.
 
 ---

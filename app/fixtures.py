@@ -18,7 +18,15 @@ REGION_TO_AIRPORTS: dict[str, list[str]] = {
     "england": ["LHR"],
     "germany": ["FRA", "MUC", "BER"],
     "italy": ["FCO", "MXP"],
+    "greece": ["ATH"],
     "mexico": ["MEX", "CUN"],
+    "thailand": ["BKK", "HKT", "CNX"],
+    "japan": ["NRT", "HND", "KIX"],
+    "vietnam": ["SGN", "HAN"],
+    "indonesia": ["DPS", "CGK"],
+    "india": ["BOM", "DEL", "BLR"],
+    "southeast asia": ["BKK", "SIN", "DPS"],
+    "asia": ["BKK", "HKG", "NRT"],
 }
 
 COUNTRY_TO_AIRPORTS: dict[str, list[str]] = {
@@ -82,6 +90,35 @@ CITY_TO_AIRPORT: dict[str, str] = {
     "dublin": "DUB",
     "amsterdam": "AMS",
     "tokyo": "NRT",
+    "osaka": "KIX",
+    "bangkok": "BKK",
+    "phuket": "HKT",
+    "chiang mai": "CNX",
+    "krabi": "KBV",
+    "hong kong": "HKG",
+    "singapore": "SIN",
+    "bali": "DPS",
+    "kuala lumpur": "KUL",
+    "seoul": "ICN",
+    "mumbai": "BOM",
+    "delhi": "DEL",
+    "new delhi": "DEL",
+    "bengaluru": "BLR",
+    "bangalore": "BLR",
+    "dubai": "DXB",
+    "doha": "DOH",
+    "istanbul": "IST",
+    "athens": "ATH",
+    "zurich": "ZRH",
+    "vienna": "VIE",
+    "prague": "PRG",
+    "budapest": "BUD",
+    "sydney": "SYD",
+    "toronto": "YYZ",
+    "vancouver": "YVR",
+    "hanoi": "HAN",
+    "ho chi minh": "SGN",
+    "new orleans": "MSY",
 }
 
 AIRPORT_LABELS: dict[str, str] = {
@@ -101,6 +138,9 @@ AIRPORT_LABELS: dict[str, str] = {
     "PHX": "Phoenix",
     "DFW": "Dallas",
     "DCA": "Washington",
+    "MSY": "New Orleans",
+    "YYZ": "Toronto",
+    "YVR": "Vancouver",
     "MEX": "Mexico City",
     "CUN": "Cancún",
     "CDG": "Paris",
@@ -111,14 +151,86 @@ AIRPORT_LABELS: dict[str, str] = {
     "BCN": "Barcelona",
     "LHR": "London",
     "DUB": "Dublin",
+    "AMS": "Amsterdam",
     "FRA": "Frankfurt",
     "MUC": "Munich",
     "BER": "Berlin",
     "FCO": "Rome",
     "MXP": "Milan",
+    "VCE": "Venice",
+    "ATH": "Athens",
+    "ZRH": "Zurich",
+    "VIE": "Vienna",
+    "PRG": "Prague",
+    "BUD": "Budapest",
+    "IST": "Istanbul",
     "IAH": "Houston",
+    "BOM": "Mumbai",
+    "DEL": "Delhi",
+    "BLR": "Bengaluru",
+    "MAA": "Chennai",
+    "HYD": "Hyderabad",
+    "BKK": "Bangkok",
+    "DMK": "Bangkok",
+    "HKT": "Phuket",
+    "CNX": "Chiang Mai",
+    "KBV": "Krabi",
+    "HKG": "Hong Kong",
+    "SIN": "Singapore",
+    "KUL": "Kuala Lumpur",
+    "DPS": "Bali",
+    "CGK": "Jakarta",
+    "SGN": "Ho Chi Minh City",
+    "HAN": "Hanoi",
     "NRT": "Tokyo",
+    "HND": "Tokyo",
+    "KIX": "Osaka",
+    "ICN": "Seoul",
+    "DXB": "Dubai",
+    "DOH": "Doha",
+    "SYD": "Sydney",
+    "MEL": "Melbourne",
+    "GRU": "São Paulo",
+    "EZE": "Buenos Aires",
+    "BOG": "Bogotá",
 }
+
+# Approximate FX rates from USD used ONLY in MOCK_MODE so offline currency tests match reality
+MOCK_FX_FROM_USD: dict[str, float] = {
+    "USD": 1.0,
+    "INR": 84.0,
+    "EUR": 0.92,
+    "GBP": 0.79,
+    "CAD": 1.38,
+    "AUD": 1.54,
+    "JPY": 152.0,
+    "SGD": 1.34,
+    "AED": 3.67,
+    "HKD": 7.8,
+    "THB": 35.0,
+}
+
+SUPPORTED_CURRENCIES: dict[str, str] = {
+    "USD": "$",
+    "INR": "₹",
+    "EUR": "€",
+    "GBP": "£",
+    "CAD": "C$",
+    "AUD": "A$",
+    "JPY": "¥",
+    "SGD": "S$",
+    "AED": "AED ",
+    "HKD": "HK$",
+    "THB": "฿",
+}
+
+
+def format_money(amount: float, currency: str = "USD") -> str:
+    """Format a price with the appropriate currency symbol and whole-unit rounding."""
+    code = (currency or "USD").upper().strip()
+    sym = SUPPORTED_CURRENCIES.get(code, f"{code} ")
+    val = int(round(amount)) if amount >= 100 or float(amount).is_integer() else round(amount, 2)
+    return f"{sym}{val:,}" if isinstance(val, int) else f"{sym}{val:,.2f}"
 
 
 def city_name_for_airport(airport: str) -> str:
@@ -139,6 +251,7 @@ def _make_option(
     legs: list[FlightLeg],
     cabin: str = "economy",
     trip_type: str = "round_trip",
+    currency: str = "USD",
 ) -> FlightOption:
     total_duration = sum(leg.duration_minutes + leg.layover_after_minutes for leg in legs)
     max_layover = max((leg.layover_after_minutes for leg in legs), default=0)
@@ -150,6 +263,7 @@ def _make_option(
         date=flight_date,
         return_date=return_date if trip_type == "round_trip" else None,
         price_usd=price_usd,
+        currency=currency.upper(),
         airline=airline,
         total_duration_minutes=total_duration,
         stops=max(len(legs) - 1, 0),
@@ -168,11 +282,39 @@ def get_mock_flights(
     cabin: str = "economy",
     trip_type: str = "round_trip",
     return_date: str | None = None,
+    currency: str = "USD",
 ) -> list[FlightOption]:
-    """Return realistic deterministic mock flights for (origin, dest, flight_date)."""
+    """Return realistic deterministic mock flights in the requested currency."""
+    cur = (currency or "USD").upper().strip()
+    flights = _build_mock_flights(
+        origin,
+        dest,
+        flight_date,
+        cabin=cabin,
+        trip_type=trip_type,
+        return_date=return_date,
+        currency=cur,
+    )
+    if cur == "USD":
+        return flights
+    return [opt.model_copy(update={"currency": cur}) for opt in flights]
+
+
+def _build_mock_flights(
+    origin: str,
+    dest: str,
+    flight_date: str,
+    *,
+    cabin: str = "economy",
+    trip_type: str = "round_trip",
+    return_date: str | None = None,
+    currency: str = "USD",
+) -> list[FlightOption]:
     o = origin.upper().strip()
     d = dest.upper().strip()
     ret = return_date if trip_type == "round_trip" else None
+    cur = (currency or "USD").upper().strip()
+    fx = MOCK_FX_FROM_USD.get(cur, 1.0)
 
     cabin_mult = {
         "economy": 1.0,
@@ -183,7 +325,8 @@ def get_mock_flights(
     trip_mult = 1.8 if trip_type == "round_trip" else 1.0
 
     def p(base_one_way: float) -> float:
-        return round(base_one_way * cabin_mult * trip_mult, 2)
+        raw = base_one_way * cabin_mult * trip_mult * fx
+        return float(round(raw)) if fx >= 10 else round(raw, 2)
 
     if d == "LIS":
         return [
@@ -537,6 +680,98 @@ def get_mock_flights(
                         airline="United Airlines",
                         flight_number="UA1079",
                     ),
+                ],
+            ),
+        ]
+
+    if d in {"BKK", "HKT"}:
+        return [
+            _make_option(
+                flight_id=f"mock-{o}-{d}-6e1-{flight_date}",
+                origin=o,
+                dest=d,
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(174),
+                airline="IndiGo",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport=d,
+                        departure_time=f"{flight_date}T14:00",
+                        arrival_time=f"{flight_date}T19:50",
+                        duration_minutes=260,
+                        airline="IndiGo",
+                        flight_number="6E1059",
+                    )
+                ],
+            ),
+            _make_option(
+                flight_id=f"mock-{o}-{d}-6e2-{flight_date}",
+                origin=o,
+                dest=d,
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(180),
+                airline="IndiGo",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport=d,
+                        departure_time=f"{flight_date}T03:55",
+                        arrival_time=f"{flight_date}T09:50",
+                        duration_minutes=265,
+                        airline="IndiGo",
+                        flight_number="6E1087",
+                    )
+                ],
+            ),
+            _make_option(
+                flight_id=f"mock-{o}-{d}-tg-{flight_date}",
+                origin=o,
+                dest=d,
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(196),
+                airline="THAI",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport=d,
+                        departure_time=f"{flight_date}T02:40",
+                        arrival_time=f"{flight_date}T08:25",
+                        duration_minutes=255,
+                        airline="THAI",
+                        flight_number="TG352",
+                    )
+                ],
+            ),
+            _make_option(
+                flight_id=f"mock-{o}-{d}-ai-{flight_date}",
+                origin=o,
+                dest=d,
+                flight_date=flight_date,
+                return_date=ret,
+                price_usd=p(207),
+                airline="Air India",
+                cabin=cabin,
+                trip_type=trip_type,
+                legs=[
+                    FlightLeg(
+                        departure_airport=o,
+                        arrival_airport=d,
+                        departure_time=f"{flight_date}T13:40",
+                        arrival_time=f"{flight_date}T19:40",
+                        duration_minutes=270,
+                        airline="Air India",
+                        flight_number="AI330",
+                    )
                 ],
             ),
         ]

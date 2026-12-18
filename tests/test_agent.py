@@ -1154,19 +1154,43 @@ class TestTripHistoryAndDynamicQuickRefines:
         )
         assert any("BOS" in c for c in clar_chips)
 
-        # 2. BOS -> LAS flight pool -> suggests Vegas-relevant airline/nonstop/price chips
+        # 2. BOS -> LAS flight pool -> vacation-focused ideas (NOT flight filter duplicates)
         pool = TestAirlinePreferencesAndDiversity._bos_las_pool()
         las_chips = build_quick_refines(
-            SearchState(origin="BOS", destinations=["LAS"], trip_length_days=3),
+            SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                trip_length_days=3,
+                candidate_dates=["2027-04-16"],
+            ),
             pool[:6],
             pool[6:],
         )
         assert len(las_chips) == 4
-        assert "Nonstop only" in las_chips
         assert all("France" not in c for c in las_chips)
-        assert any("Southwest" in c or "JetBlue" in c or "Delta" in c for c in las_chips)
+        assert all("Nonstop only" != c for c in las_chips)
+        assert all(not c.startswith("Skip ") for c in las_chips)
+        assert all(not c.startswith("Under ") for c in las_chips)
+        assert any("Miami" in c or "San Diego" in c or "Phoenix" in c for c in las_chips)
 
-        # 3. Empty filtered results -> suggests relaxing active filters
+        # 3. BOM -> BKK Thailand trip -> suggests sister beach/SE Asia vacation pivots
+        thailand_chips = build_quick_refines(
+            SearchState(
+                origin="BOM",
+                destination_region="Thailand",
+                destinations=["BKK"],
+                trip_length_days=7,
+                candidate_dates=["2027-01-15"],
+                currency="INR",
+            ),
+            pool[:3],
+            [],
+        )
+        assert len(thailand_chips) == 4
+        assert any("Phuket" in c for c in thailand_chips)
+        assert any("Bali" in c or "Vietnam" in c for c in thailand_chips)
+
+        # 4. Empty filtered results -> suggests relaxing active filters
         relax_chips = build_quick_refines(
             SearchState(
                 origin="BOS",
@@ -1187,6 +1211,147 @@ class TestTripHistoryAndDynamicQuickRefines:
     ) -> None:
         html = api_client.get("/").text
         assert 'id="trips-sidebar"' in html
-        assert 'id="gf-filter-bar"' in html
+        assert 'id="currency-select"' in html
+        assert 'id="gf-filter-bar"' not in html
+        assert "inline-filter-bar" in html
+        assert "price-range-slider" in html
+        assert "Night / Early AM" in html
+        assert "12a – 5a" in html
+        assert "Suggested Multi-City Route" in html
         assert 'id="refinement-chips"' in html
         assert 'data-prompt="Skip France, try Portugal instead"' not in html
+
+
+class TestCurrencyAndMultiCityItinerary:
+    """Verify local currency detection, cache separation, UI toggle, and multi-city pacing."""
+
+    def test_rupees_prompt_sets_inr_and_cache_separates_currency(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 1. Offline/mock mode prompt hinting rupees -> INR
+        mock_cfg = Settings(
+            mock_mode=True,
+            openrouter_api_key="",
+            serpapi_api_key="",
+            sqlite_cache_path=str(tmp_path / "inr_mock.db"),
+        )
+        client = TestClient(create_app(settings=mock_cfg))
+        res = client.post(
+            "/chat",
+            json={
+                "message": (
+                    "I am from Mumbai I want to go to Thailand in January "
+                    "with a budget of 50000 rupees"
+                ),
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["search_state"]["currency"] == "INR"
+        assert data["search_state"]["max_price_usd"] == 50000
+        assert data["search_state"]["origin"] == "BOM"
+        assert "BKK" in data["search_state"]["destinations"]
+        assert len(data["flights"]) > 0
+        assert all(f["currency"] == "INR" for f in data["flights"])
+        assert "₹" in data["answer"]
+
+        # 2. UI default currency toggle applies on a brand-new session
+        eur_res = client.post(
+            "/chat",
+            json={
+                "message": "Flights from BOS to Lisbon in March",
+                "currency": "EUR",
+            },
+        )
+        assert eur_res.status_code == 200
+        eur_data = eur_res.json()
+        assert eur_data["search_state"]["currency"] == "EUR"
+        assert all(f["currency"] == "EUR" for f in eur_data["flights"])
+        assert "€" in eur_data["answer"]
+
+        # 3. Live SerpApi passes native currency and SQLite cache separates USD vs INR
+        seen_currencies: list[str] = []
+
+        def fake_get(self: Any, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+            assert params is not None
+            seen_currencies.append(str(params.get("currency")))
+            req = httpx.Request("GET", url, params=params)
+            return httpx.Response(
+                200,
+                json=_mock_serpapi_payload(
+                    str(params["departure_id"]), str(params["arrival_id"])
+                ),
+                request=req,
+            )
+
+        monkeypatch.setattr(httpx.Client, "get", fake_get)
+        live_cfg = Settings(
+            mock_mode=False,
+            openrouter_api_key="sk-or-test",
+            serpapi_api_key="serp-test",
+            sqlite_cache_path=str(tmp_path / "inr_live.db"),
+            daily_serpapi_limit=10,
+            max_live_searches_per_ip_day=10,
+        )
+        scripted = _ScriptedLLM(
+            structured_outputs=[
+                IntentPatch(
+                    origin="BOM",
+                    destinations=["BKK"],
+                    departure_date="2027-01-15",
+                    currency="INR",
+                    max_price_usd=50000,
+                ),
+                IntentPatch(
+                    origin="BOM",
+                    destinations=["BKK"],
+                    departure_date="2027-01-15",
+                    currency="USD",
+                ),
+            ],
+            replies=["INR summary", "USD summary"],
+        )
+        live_client = TestClient(create_app(settings=live_cfg, llm=scripted))
+        r_inr = live_client.post("/chat", json={"message": "Mumbai to Bangkok 50000 rupees"})
+        r_usd = live_client.post("/chat", json={"message": "Mumbai to Bangkok in dollars"})
+        assert r_inr.status_code == 200
+        assert r_usd.status_code == 200
+        assert seen_currencies == ["INR", "USD"]
+        assert r_inr.json()["flights"][0]["currency"] == "INR"
+        assert r_usd.json()["flights"][0]["currency"] == "USD"
+
+    def test_multi_city_itinerary_for_week_trip_vs_focused_long_weekend(
+        self, api_client: TestClient
+    ) -> None:
+        # 7-day Thailand trip via BKK -> multi-city Bangkok + Phuket
+        week_res = api_client.post(
+            "/itinerary",
+            json={
+                "destination_city": "Bangkok",
+                "destination_airport": "BKK",
+                "start_date": "2027-01-15",
+                "end_date": "2027-01-22",
+            },
+        )
+        assert week_res.status_code == 200
+        week_plan = week_res.json()["itinerary"]
+        assert len(week_plan["trip_stops"]) == 2
+        stop_cities = [s["city"] for s in week_plan["trip_stops"]]
+        assert "Bangkok" in stop_cities and "Phuket" in stop_cities
+        day_cities = {d["city"] for d in week_plan["daily_plan"]}
+        assert "Bangkok" in day_cities and "Phuket" in day_cities
+
+        # 3-day long weekend in Bangkok -> stays focused on 1 base (not forced to split)
+        short_res = api_client.post(
+            "/itinerary",
+            json={
+                "destination_city": "Bangkok",
+                "destination_airport": "BKK",
+                "start_date": "2027-01-15",
+                "end_date": "2027-01-18",
+            },
+        )
+        assert short_res.status_code == 200
+        short_plan = short_res.json()["itinerary"]
+        assert len(short_plan["trip_stops"]) == 1
+        assert short_plan["trip_stops"][0]["city"] == "Bangkok"

@@ -33,22 +33,23 @@ class SQLiteFlightCache:
         with self._connect() as conn:
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS flight_cache_v2 (
+                CREATE TABLE IF NOT EXISTS flight_cache_v3 (
                     origin TEXT NOT NULL,
                     dest TEXT NOT NULL,
                     flight_date TEXT NOT NULL,
                     return_date TEXT NOT NULL,
                     trip_type TEXT NOT NULL,
                     cabin TEXT NOT NULL,
+                    currency TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
                     fetched_at REAL NOT NULL,
-                    PRIMARY KEY (origin, dest, flight_date, return_date, trip_type, cabin)
+                    PRIMARY KEY (origin, dest, flight_date, return_date, trip_type, cabin, currency)
                 )
                 """
             )
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS itinerary_cache_v2 (
+                CREATE TABLE IF NOT EXISTS itinerary_cache_v3 (
                     destination_airport TEXT NOT NULL,
                     num_days INTEGER NOT NULL,
                     travel_month INTEGER NOT NULL,
@@ -86,19 +87,19 @@ class SQLiteFlightCache:
                 conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN turns_json TEXT NOT NULL DEFAULT '[]'"
                 )
-            # Preserve any previously cached one-way economy rows from legacy flight_cache
-            legacy_exists = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='flight_cache'"
+            # Preserve previously cached USD rows from flight_cache_v2
+            v2_exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='flight_cache_v2'"
             ).fetchone()
-            if legacy_exists:
+            if v2_exists:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO flight_cache_v2
-                        (origin, dest, flight_date, return_date, trip_type, cabin,
+                    INSERT OR IGNORE INTO flight_cache_v3
+                        (origin, dest, flight_date, return_date, trip_type, cabin, currency,
                          payload_json, fetched_at)
-                    SELECT origin, dest, flight_date, '', 'one_way', 'economy',
+                    SELECT origin, dest, flight_date, return_date, trip_type, cabin, 'USD',
                            payload_json, fetched_at
-                    FROM flight_cache
+                    FROM flight_cache_v2
                     """
                 )
             conn.commit()
@@ -116,7 +117,8 @@ class SQLiteFlightCache:
         return_date: str | None = None,
         trip_type: str = "round_trip",
         cabin: str = "economy",
-    ) -> tuple[str, str, str, str, str, str]:
+        currency: str = "USD",
+    ) -> tuple[str, str, str, str, str, str, str]:
         return (
             origin.upper().strip(),
             dest.upper().strip(),
@@ -124,6 +126,7 @@ class SQLiteFlightCache:
             (return_date or "").strip() if trip_type == "round_trip" else "",
             trip_type.strip().lower(),
             cabin.strip().lower(),
+            (currency or "USD").upper().strip(),
         )
 
     def get(
@@ -135,6 +138,7 @@ class SQLiteFlightCache:
         return_date: str | None = None,
         trip_type: str = "round_trip",
         cabin: str = "economy",
+        currency: str = "USD",
         now: float | None = None,
     ) -> list[dict[str, Any]] | None:
         """Return cached flight payloads if present and within TTL, else None."""
@@ -145,15 +149,16 @@ class SQLiteFlightCache:
             return_date=return_date,
             trip_type=trip_type,
             cabin=cabin,
+            currency=currency,
         )
         current_ts = time.time() if now is None else now
         with self._connect() as conn:
             row = conn.execute(
                 """
                 SELECT payload_json, fetched_at
-                FROM flight_cache_v2
+                FROM flight_cache_v3
                 WHERE origin = ? AND dest = ? AND flight_date = ?
-                  AND return_date = ? AND trip_type = ? AND cabin = ?
+                  AND return_date = ? AND trip_type = ? AND cabin = ? AND currency = ?
                 """,
                 key,
             ).fetchone()
@@ -176,6 +181,7 @@ class SQLiteFlightCache:
         return_date: str | None = None,
         trip_type: str = "round_trip",
         cabin: str = "economy",
+        currency: str = "USD",
         now: float | None = None,
     ) -> bool:
         """Return True if a non-expired flight cache entry exists (used for pre-checks)."""
@@ -187,6 +193,7 @@ class SQLiteFlightCache:
                 return_date=return_date,
                 trip_type=trip_type,
                 cabin=cabin,
+                currency=currency,
                 now=now,
             )
             is not None
@@ -202,6 +209,7 @@ class SQLiteFlightCache:
         return_date: str | None = None,
         trip_type: str = "round_trip",
         cabin: str = "economy",
+        currency: str = "USD",
         now: float | None = None,
     ) -> None:
         """Store or overwrite cached flight payloads."""
@@ -212,16 +220,17 @@ class SQLiteFlightCache:
             return_date=return_date,
             trip_type=trip_type,
             cabin=cabin,
+            currency=currency,
         )
         current_ts = time.time() if now is None else now
         payload_json = json.dumps(flights)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO flight_cache_v2
-                    (origin, dest, flight_date, return_date, trip_type, cabin,
+                INSERT OR REPLACE INTO flight_cache_v3
+                    (origin, dest, flight_date, return_date, trip_type, cabin, currency,
                      payload_json, fetched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (*key, payload_json, current_ts),
             )
@@ -246,7 +255,7 @@ class SQLiteFlightCache:
             row = conn.execute(
                 """
                 SELECT payload_json, fetched_at
-                FROM itinerary_cache_v2
+                FROM itinerary_cache_v3
                 WHERE destination_airport = ? AND num_days = ? AND travel_month = ?
                 """,
                 (airport, int(num_days), int(travel_month)),
@@ -276,7 +285,7 @@ class SQLiteFlightCache:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO itinerary_cache_v2
+                INSERT OR REPLACE INTO itinerary_cache_v3
                     (destination_airport, num_days, travel_month, payload_json, fetched_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
@@ -432,7 +441,7 @@ class SQLiteFlightCache:
     def clear(self) -> None:
         """Remove all cached flights, itineraries, and sessions."""
         with self._connect() as conn:
-            conn.execute("DELETE FROM flight_cache_v2")
-            conn.execute("DELETE FROM itinerary_cache_v2")
+            conn.execute("DELETE FROM flight_cache_v3")
+            conn.execute("DELETE FROM itinerary_cache_v3")
             conn.execute("DELETE FROM chat_sessions")
             conn.commit()

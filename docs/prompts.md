@@ -24,6 +24,7 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 - Understands any language, typos, and informal wording.
 - Resolves seasons (`"summer"`), holidays (`"Thanksgiving"`), and relative phrases (`"in 2 months"`) relative to `today` into concrete future ISO `departure_date` values (validated in Python against `[today, today + 330 days]`).
 - Maps negative preferences (`"skip France"`, `"no Southwest"`) into `add_excluded_countries` / `add_excluded_airports` / `add_excluded_airlines`.
+- Detects local currency hints (`"50000 rupees"`, `"1 lakh"`, `"₹"`, `"€"`, `"£"`, `"INR"`, `"EUR"`, `"GBP"`) into ISO-4217 `currency` and keeps `max_price_usd` in that active currency without converting to USD.
 - Distinguishes soft airline loyalty (`"Delta frequent flyer"` → `preferred_airlines`, keeping cheaper alternatives visible) from strict exclusivity (`"only Delta"` → `required_airlines`), and captures open-ended preferences (`"good legroom"`, `"traveling with kids"`) dynamically in `add_soft_preferences`.
 
 ---
@@ -31,7 +32,7 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 ## 3. Chat Responder Prompt (`app/llm.py`)
 
 - Concise, warm travel-concierge tone: opens with 1–2 vivid sentences describing what the trip looks and feels like (naturally weaving in dates/season without a robotic `"Assumed defaults:"` prefix).
-- Formats numbers naturally (`$372`, `9h 05m`, `5:25 AM`) without ever altering Python-computed values.
+- Formats numbers naturally in the active currency (`$372`, `₹26,400`, `€290`, `9h 05m`, `5:25 AM`) without ever altering Python-computed values.
 - Leads with practical trade-offs (cheapest vs. fastest/best timing vs. preferred airline) and **never appends a generic closing follow-up question** or salesy CTA.
 - **Never generates day-by-day itineraries during `/chat`** — those load lazily on card click via `POST /itinerary`.
 - If `flights_fetched == 0` and `debug_trace.errors` is non-empty, reports the flight provider error honestly rather than blaming user filters.
@@ -43,10 +44,11 @@ The LLM is strictly scoped to **intent parsing** (`parse_intent`), **concise fli
 - Invoked ONLY via `POST /itinerary` on flight card click.
 - Outputs structured Pydantic `ItineraryPlan`:
   1. `trip_summary` (calibrated to exact `num_days` and `travel_month`)
-  2. `getting_around` + `recommended_ground_transport` (`transit_and_rail`, `car_rental`, or `mixed` — tailored realistically to that city)
-  3. `daily_plan` (exact `num_days` entries, practical pacing, 2–3 highlights/day)
-  4. `day_trips` (1–2 realistic nearby excursions using the actual best `transport_mode` for that city — car rental/tour for Vegas, regional rail for Lisbon, ferry for islands)
-  5. `recommended_neighborhoods` (2–3 areas to stay with vibe and rationale)
+  2. `trip_stops` (smart multi-city pacing: 1–4 day trips stay focused on 1 base city + optional excursions; 5+ day trips evaluate whether splitting across 2 complementary bases—e.g. Bangkok + Phuket in Thailand or Lisbon + Porto in Portugal—beats staying in one city, without ever forcing a split)
+  3. `getting_around` + `recommended_ground_transport` (`transit_and_rail`, `car_rental`, or `mixed` — tailored realistically to that city)
+  4. `daily_plan` (exact `num_days` entries with `city` label, practical pacing, 2–3 highlights/day)
+  5. `day_trips` (1–2 realistic nearby excursions using the actual best `transport_mode` for that city — car rental/tour for Vegas, regional rail for Lisbon, ferry for islands)
+  6. `recommended_neighborhoods` (2–3 areas to stay with vibe and rationale)
 - **Never outputs URLs** — pre-filled affiliate booking links are attached deterministically by `app/links.py`.
 
 ---

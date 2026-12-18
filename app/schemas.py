@@ -30,6 +30,7 @@ class FlightOption(BaseModel):
     date: str
     return_date: str | None = None
     price_usd: float
+    currency: str = "USD"
     airline: str
     total_duration_minutes: int
     stops: int
@@ -57,6 +58,7 @@ class SearchState(BaseModel):
     max_layover_hours: float | None = None
     max_stops: int | None = None
     max_price_usd: int | None = None
+    currency: str = "USD"
     preferred_airlines: list[str] = Field(default_factory=list)
     required_airlines: list[str] = Field(default_factory=list)
     excluded_airlines: list[str] = Field(default_factory=list)
@@ -131,7 +133,23 @@ class IntentPatch(BaseModel):
         default=None, description="Maximum layover length in hours."
     )
     max_stops: int | None = Field(default=None, description="Maximum stops (nonstop = 0).")
-    max_price_usd: int | None = Field(default=None, description="Maximum price in USD.")
+    max_price_usd: int | None = Field(
+        default=None,
+        description=(
+            "Maximum price budget as a plain integer in the active `currency` (e.g., "
+            "'50000 rupees' -> max_price_usd=50000 and currency='INR'; '1 lakh rupees' -> "
+            "max_price_usd=100000 and currency='INR'; 'under $500' -> max_price_usd=500, "
+            "currency='USD')."
+        ),
+    )
+    currency: str | None = Field(
+        default=None,
+        description=(
+            "3-letter ISO currency code ONLY when the user hints or specifies a currency "
+            "(e.g., 'rupees'/'INR'/'₹'/'lakh' -> 'INR', 'euros'/'€' -> 'EUR', 'pounds'/'£' -> "
+            "'GBP', 'CAD' -> 'CAD', 'dollars'/'$' -> 'USD'). Leave null to keep default currency."
+        ),
+    )
     preferred_airlines: list[str] = Field(
         default_factory=list,
         description=(
@@ -200,6 +218,7 @@ class ChatRequest(BaseModel):
 
     session_id: str | None = None
     message: str = Field(..., min_length=1, max_length=2000)
+    currency: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -264,8 +283,19 @@ class DayPlan(BaseModel):
     """Single day entry in a structured trip itinerary."""
 
     day: int
+    city: str = ""
     title: str
     highlights: list[str] = Field(default_factory=list)
+
+
+class TripStop(BaseModel):
+    """Base city/region on a single-city or multi-city trip itinerary."""
+
+    city: str
+    airport: str = ""
+    days: int = 1
+    transfer_from_previous: str = ""
+    rationale: str = ""
 
 
 class DayTrip(BaseModel):
@@ -291,6 +321,7 @@ class ItineraryPlan(BaseModel):
     trip_summary: str
     getting_around: str = ""
     recommended_ground_transport: Literal["transit_and_rail", "car_rental", "mixed"] = "mixed"
+    trip_stops: list[TripStop] = Field(default_factory=list)
     daily_plan: list[DayPlan] = Field(default_factory=list)
     day_trips: list[DayTrip] = Field(default_factory=list)
     recommended_neighborhoods: list[NeighborhoodRecommendation] = Field(default_factory=list)

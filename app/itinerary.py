@@ -25,6 +25,7 @@ from app.schemas import (
     ItineraryRequest,
     ItineraryResponse,
     NeighborhoodRecommendation,
+    TripStop,
 )
 from app.usage import UsageTracker
 
@@ -34,23 +35,31 @@ and optional user_preferences, return a structured ItineraryPlan.
 
 Rules:
 1. Calibrate `trip_summary` and `daily_plan` to the EXACT `num_days` provided (produce exactly
-   `num_days` entries in `daily_plan`, numbered 1..num_days).
-2. Keep each day practical and geographically grouped (2-3 concrete highlights per day — no fluff).
-3. Account for the `travel_month_name` seasonality (weather, daylight, seasonal highlights).
-4. `getting_around` & `recommended_ground_transport`: Recommend what ACTUALLY works best in
-   this city!
-   - Use "transit_and_rail" for rail/metro-first cities (e.g., Lisbon, Madrid, Berlin, Tokyo,
-     Paris, London) where no rental car is needed.
-   - Use "car_rental" for car-oriented cities (e.g., Las Vegas, Phoenix, Los Angeles, Orlando,
-     Cancún/Riviera Maya) where driving, rideshare, or guided shuttles make sense (do NOT
-     invent nonexistent trains!).
-   - Use "mixed" when both rail/transit and driving are genuinely useful.
-5. `day_trips`: Suggest 1-2 realistic nearby excursions using the ACTUAL best `transport_mode`
-   for this city (e.g., "Car rental / guided tour" for Las Vegas -> Red Rock Canyon or Hoover
-   Dam; "Regional train" for Lisbon -> Sintra; "Ferry" for coastal islands). Never force trains
-   where trains don't exist or aren't practical.
-6. Include 2-3 `recommended_neighborhoods` explaining who each area fits best.
-7. NEVER include URLs or affiliate links — booking links are attached separately by the backend.
+   `num_days` entries in `daily_plan`, numbered 1..num_days), and set each day's `city`.
+2. **Smart Multi-City Pacing (do NOT stay rigidly stuck in the arrival airport city!):**
+   - For **short trips (1–4 days)** (e.g., a long weekend in Las Vegas, London, or Paris): keep
+     the base focused in ONE city (+ optional nearby half/full-day excursion) so the traveler
+     isn't wasting their weekend in transit.
+   - For **longer trips (5+ days)**: evaluate whether this arrival airport is a gateway to a
+     multi-stop country/region where splitting into **2 complementary bases** gives a far better
+     vacation (e.g., 7 days in Thailand via BKK -> 3 days Bangkok + 4 days Phuket/Krabi or
+     Chiang Mai; 7 days in Japan via NRT -> Tokyo + Kyoto; 7 days in Portugal via LIS -> Lisbon
+     + Porto/Algarve; 7 days in Italy via FCO -> Rome + Florence/Amalfi).
+   - Never force a split if one big destination genuinely matches the user's request better.
+   - Populate `trip_stops` with each base (`city`, 3-letter `airport` if applicable, `days`
+     summing to `num_days`, `transfer_from_previous` like "1h 25m domestic flight BKK->HKT" or
+     "2h 15m high-speed train", and `rationale`).
+3. Keep each day practical and geographically grouped (2–3 concrete highlights per day — no fluff).
+4. Account for `travel_month_name` seasonality (weather, daylight, seasonal highlights).
+5. `getting_around` & `recommended_ground_transport`: Recommend what ACTUALLY works best:
+   - "transit_and_rail" for rail/metro-first cities (Lisbon, Madrid, Berlin, Tokyo, Paris, HKG).
+   - "car_rental" for car-oriented destinations (Las Vegas, Phoenix, LA, Orlando).
+   - "mixed" when domestic flights, ferries, transit, and/or driving are combined (e.g. Thailand).
+6. `day_trips`: Suggest 1–2 realistic nearby excursions using the ACTUAL best `transport_mode`
+   for this destination (car rental, ferry, speedboat, guided tour, regional train). Never force
+   trains where they don't exist.
+7. Include 2–3 `recommended_neighborhoods` (noting which stop/city if multi-base).
+8. NEVER include URLs or affiliate links — booking links are attached separately by the backend.
 """
 
 
@@ -60,6 +69,105 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
     code = airport.upper().strip()
 
     catalog: dict[str, dict[str, Any]] = {
+        "BKK": {
+            "summary": (
+                f"A {num_days}-day {month_name} Thailand trip pairing Bangkok's river temples "
+                "and street food with tropical Andaman beaches in Phuket."
+                if num_days >= 5
+                else f"A {num_days}-day {month_name} Bangkok escape packed with grand riverside "
+                "temples, Yaowarat street food, and lively night markets."
+            ),
+            "getting_around": (
+                "Use BTS Skytrain, MRT, and Chao Phraya river boats in Bangkok; hop a quick "
+                "1h 25m domestic flight (BKK/DMK → HKT) to Phuket, then use Grab or local boats."
+                if num_days >= 5
+                else "Use Bangkok's BTS Skytrain, MRT, and Chao Phraya river ferries to skip "
+                "road traffic effortlessly."
+            ),
+            "transport": "mixed" if num_days >= 5 else "transit_and_rail",
+            "trip_stops": (
+                [
+                    TripStop(
+                        city="Bangkok",
+                        airport="BKK",
+                        days=3,
+                        rationale="Temples, Chinatown street food, and riverside culture.",
+                    ),
+                    TripStop(
+                        city="Phuket",
+                        airport="HKT",
+                        days=max(1, num_days - 3),
+                        transfer_from_previous="1h 25m domestic flight (BKK → HKT)",
+                        rationale="Andaman beaches, Phi Phi island-hopping, and Old Town.",
+                    ),
+                ]
+                if num_days >= 5
+                else [
+                    TripStop(
+                        city="Bangkok",
+                        airport="BKK",
+                        days=num_days,
+                        rationale="Ideal single-base city break for a short getaway.",
+                    )
+                ]
+            ),
+            "days": [
+                ("Bangkok", "Riverside Arrival & Street Food", [
+                    "Check in along the Chao Phraya River and unwind after landing",
+                    "Evening street food crawl down Yaowarat Road in Chinatown",
+                ]),
+                ("Bangkok", "Grand Palace, Wat Pho & Wat Arun", [
+                    "Morning visit to the Grand Palace and Reclining Buddha at Wat Pho",
+                    "Cross-river ferry to Wat Arun at sunset and riverside dinner",
+                ]),
+                ("Bangkok", "Markets & Creative District", [
+                    "Talat Noi street art alleys and Jim Thompson House",
+                    "Rooftop drinks or Jodd Fairs Night Market",
+                ]),
+                ("Phuket", "Fly South to Phuket & Old Town", [
+                    "Morning 1h 25m flight from Bangkok to Phuket (HKT)",
+                    "Beach afternoon at Kata/Karon and Sino-Portuguese Phuket Old Town",
+                ]),
+                ("Phuket", "Phi Phi or Phang Nga Bay Island Hopping", [
+                    "Full-day speedboat excursion to Maya Bay, Pileh Lagoon, or limestone karsts",
+                    "Fresh seafood dinner by the beach",
+                ]),
+                ("Phuket", "Beaches, Big Buddha & Sunset Viewpoint", [
+                    "Morning swim at Freedom or Nai Harn Beach",
+                    "Sunset at Promthep Cape and lively night market",
+                ]),
+                ("Bangkok", "Return Hop & Departure", [
+                    "Morning flight back to BKK with buffer for international connection",
+                    "Last-minute Thai snacks and souvenirs before flying home",
+                ]),
+            ],
+            "day_trips": [
+                DayTrip(
+                    place="Phi Phi Islands / Phang Nga Bay",
+                    transport_mode="Speedboat / ferry tour from Phuket",
+                    travel_time="45–60 min by boat",
+                    why_go="Turquoise lagoons, limestone cliffs, and world-class snorkeling.",
+                ),
+                DayTrip(
+                    place="Ayutthaya Historical Park",
+                    transport_mode="Private car or train from Bangkok",
+                    travel_time="1h 15m north of Bangkok",
+                    why_go="UNESCO ancient Siamese temple ruins surrounded by rivers.",
+                ),
+            ],
+            "neighborhoods": [
+                NeighborhoodRecommendation(
+                    name="Riverside / Charoen Krung (Bangkok)",
+                    vibe="Scenic, heritage, ferry-connected",
+                    why_stay="Easy river-boat access to temples and great sunset views.",
+                ),
+                NeighborhoodRecommendation(
+                    name="Kata / Karon or Old Town (Phuket)",
+                    vibe="Relaxed beaches or boutique cafés",
+                    why_stay="Cleaner, calmer beaches than Patong with great dining nearby.",
+                ),
+            ],
+        },
         "LAS": {
             "summary": (
                 f"A {num_days}-day {month_name} Las Vegas trip balancing Strip shows, great "
@@ -350,25 +458,31 @@ def _curated_mock_itinerary(city: str, airport: str, num_days: int, month: int) 
     entry = catalog.get(code)
     if entry is not None:
         raw_days = entry["days"]
-        days_out = [
-            DayPlan(
-                day=idx + 1,
-                title=raw_days[idx][0] if idx < len(raw_days) else f"Flexible {city} Exploration",
-                highlights=(
-                    raw_days[idx][1]
-                    if idx < len(raw_days)
-                    else [
-                        f"Revisit favorite {city} neighborhood cafés and markets",
-                        "Optional food tour or museum afternoon",
-                    ]
-                ),
-            )
-            for idx in range(num_days)
+        days_out = []
+        for idx in range(num_days):
+            if idx < len(raw_days):
+                row = raw_days[idx]
+                if len(row) == 3:
+                    day_city, day_title, day_hl = row
+                else:
+                    day_city, day_title, day_hl = city, row[0], row[1]
+            else:
+                day_city = city
+                day_title = f"Flexible {city} Exploration"
+                day_hl = [
+                    f"Revisit favorite {city} neighborhood cafés and markets",
+                    "Optional food tour or museum afternoon",
+                ]
+            days_out.append(DayPlan(day=idx + 1, city=day_city, title=day_title, highlights=day_hl))
+
+        stops = entry.get("trip_stops") or [
+            TripStop(city=city, airport=code, days=num_days, rationale=f"Focused {city} base.")
         ]
         return ItineraryPlan(
             trip_summary=entry["summary"],
             getting_around=entry["getting_around"],
             recommended_ground_transport=entry["transport"],
+            trip_stops=stops,
             daily_plan=days_out,
             day_trips=entry["day_trips"],
             recommended_neighborhoods=entry["neighborhoods"],

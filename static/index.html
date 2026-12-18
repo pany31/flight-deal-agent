@@ -59,6 +59,34 @@
     .plane-glide {
       animation: planeGlide 1.4s ease-in-out infinite;
     }
+    .price-range-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+      outline: none;
+    }
+    .price-range-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #2563eb;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+      cursor: pointer;
+    }
+    .price-range-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #2563eb;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
@@ -101,6 +129,26 @@
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
+      <div class="inline-flex items-center rounded-lg bg-slate-50 border border-slate-200 px-2 py-1 hover:border-slate-300 transition" title="Default currency (auto-switches if you mention another currency in chat)">
+        <span class="text-[11px] text-slate-400 mr-1 hidden sm:inline">Currency</span>
+        <select
+          id="currency-select"
+          aria-label="Default currency"
+          class="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pr-0.5"
+        >
+          <option value="USD">USD ($)</option>
+          <option value="INR">INR (₹)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="GBP">GBP (£)</option>
+          <option value="CAD">CAD (C$)</option>
+          <option value="AUD">AUD (A$)</option>
+          <option value="JPY">JPY (¥)</option>
+          <option value="SGD">SGD (S$)</option>
+          <option value="AED">AED</option>
+          <option value="HKD">HKD (HK$)</option>
+          <option value="THB">THB (฿)</option>
+        </select>
+      </div>
       <button
         id="new-search-btn"
         type="button"
@@ -179,52 +227,6 @@
     <!-- Chat Column (Center) -->
     <main class="flex-1 flex flex-col min-w-0">
 
-      <!-- Google Flights-Style Top Filter & Sort Bar -->
-      <div id="gf-filter-bar" class="hidden shrink-0 bg-white border-b border-slate-200 px-4 lg:px-8 py-2.5 shadow-2xs z-10">
-        <div class="max-w-3xl mx-auto flex flex-wrap items-center gap-2 text-xs">
-          <div class="inline-flex items-center gap-1.5 text-slate-500 font-medium mr-1">
-            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-            </svg>
-            <span class="hidden sm:inline">Filter &amp; Sort</span>
-          </div>
-
-          <select id="gf-sort" aria-label="Sort flights" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
-            <option value="price">Sort: Best Price</option>
-            <option value="duration">Sort: Fastest</option>
-            <option value="stops">Sort: Fewest Stops</option>
-            <option value="departure">Sort: Earliest Departure</option>
-          </select>
-
-          <select id="gf-stops" aria-label="Filter by stops" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
-            <option value="any">Stops: Any</option>
-            <option value="0">Nonstop only</option>
-            <option value="1">1 stop or fewer</option>
-          </select>
-
-          <select id="gf-airline" aria-label="Filter by airline" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
-            <option value="all">Airlines: All</option>
-          </select>
-
-          <select id="gf-price" aria-label="Filter by max price" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
-            <option value="any">Price: Any</option>
-          </select>
-
-          <select id="gf-time" aria-label="Filter by departure time" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
-            <option value="any">Time: Any</option>
-            <option value="morning">Morning (5a–12p)</option>
-            <option value="afternoon">Afternoon (12p–6p)</option>
-            <option value="evening">Evening (6p–12a)</option>
-          </select>
-
-          <button id="gf-reset-btn" type="button" class="hidden px-2.5 py-1 rounded-full text-blue-600 hover:bg-blue-50 font-semibold transition">
-            Reset
-          </button>
-
-          <span id="gf-count-badge" class="ml-auto text-[11px] font-medium text-slate-500 tabular-nums"></span>
-        </div>
-      </div>
-
       <div id="chat-scroll" class="flex-1 overflow-y-auto px-4 lg:px-8 py-6">
         <div id="chat-container" class="max-w-3xl mx-auto space-y-5">
 
@@ -276,7 +278,7 @@
       <!-- Dynamic Context-Aware Quick Refine Bar (updates after every prompt) -->
       <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 lg:px-8 py-2">
         <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto">
-          <span class="text-[11px] font-medium text-slate-400 shrink-0">Quick refine:</span>
+          <span class="text-[11px] font-medium text-slate-400 shrink-0">Explore next:</span>
           <div id="refinement-chips" class="flex items-center gap-2"></div>
         </div>
       </div>
@@ -381,8 +383,22 @@
     let traceOpen = window.innerWidth >= 1280;
     let tripsOpen = window.innerWidth >= 1024;
     let savedTripsCache = [];
-    let latestFlightContext = null; // { cardsSlot, data, allFlights, topDefault }
+    let defaultCurrency = (localStorage.getItem('fda_currency') || 'USD').toUpperCase();
     const flightRegistry = new Map();
+
+    const CURRENCY_SYMBOLS = {
+      USD: '$',
+      INR: '₹',
+      EUR: '€',
+      GBP: '£',
+      CAD: 'C$',
+      AUD: 'A$',
+      JPY: '¥',
+      SGD: 'S$',
+      AED: 'AED ',
+      HKD: 'HK$',
+      THB: '฿',
+    };
 
     const chatContainer = document.getElementById('chat-container');
     const chatScroll = document.getElementById('chat-scroll');
@@ -410,16 +426,20 @@
     const fallbackBanner = document.getElementById('fallback-banner');
     const fallbackBannerText = document.getElementById('fallback-banner-text');
     const fallbackBannerClose = document.getElementById('fallback-banner-close');
+    const currencySelect = document.getElementById('currency-select');
 
-    // Google Flights Top Filter & Sort Bar controls
-    const gfFilterBar = document.getElementById('gf-filter-bar');
-    const gfSort = document.getElementById('gf-sort');
-    const gfStops = document.getElementById('gf-stops');
-    const gfAirline = document.getElementById('gf-airline');
-    const gfPrice = document.getElementById('gf-price');
-    const gfTime = document.getElementById('gf-time');
-    const gfResetBtn = document.getElementById('gf-reset-btn');
-    const gfCountBadge = document.getElementById('gf-count-badge');
+    if (currencySelect) {
+      if (CURRENCY_SYMBOLS[defaultCurrency]) {
+        currencySelect.value = defaultCurrency;
+      } else {
+        defaultCurrency = 'USD';
+        currencySelect.value = 'USD';
+      }
+      currencySelect.addEventListener('change', () => {
+        defaultCurrency = (currencySelect.value || 'USD').toUpperCase();
+        localStorage.setItem('fda_currency', defaultCurrency);
+      });
+    }
 
     const itineraryBackdrop = document.getElementById('itinerary-backdrop');
     const itineraryTitle = document.getElementById('itinerary-title');
@@ -504,8 +524,15 @@
       return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
     }
 
-    function formatPrice(val) {
-      return Number.isInteger(val) ? `$${val}` : `$${val.toFixed(2)}`;
+    function formatPrice(val, currency = 'USD') {
+      const code = String(currency || 'USD').toUpperCase();
+      const symbol = CURRENCY_SYMBOLS[code] || `${code} `;
+      const num = Number(val || 0);
+      const rounded = Math.abs(num - Math.round(num)) < 0.01 ? Math.round(num) : num;
+      const formatted = Number.isInteger(rounded)
+        ? rounded.toLocaleString('en-US')
+        : rounded.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `${symbol}${formatted}`;
     }
 
     function parseTimestamp(raw) {
@@ -709,7 +736,7 @@
             </div>
 
             <div class="text-right shrink-0 flex flex-col items-end gap-2.5">
-              <div class="text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">${formatPrice(flight.price_usd)}</div>
+              <div class="text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">${formatPrice(flight.price_usd, flight.currency || lastSearchState.currency || 'USD')}</div>
               <button
                 type="button"
                 data-plan-key="${escapeHtml(cardKey)}"
@@ -811,11 +838,41 @@
 
         const plan = data.itinerary;
         const links = data.booking_links;
+        const stops = Array.isArray(plan.trip_stops) ? plan.trip_stops : [];
+
+        const tripStopsHtml = stops.length >= 2
+          ? `<div class="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-2.5">
+               <div class="flex items-center justify-between gap-2">
+                 <h3 class="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">Suggested Multi-City Route</h3>
+                 <span class="text-[11px] font-medium text-indigo-600 tabular-nums">${stops.length} stops</span>
+               </div>
+               <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                 ${stops.map((s, idx) => `
+                   <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-indigo-200 text-slate-800 font-semibold shadow-2xs">
+                     <span>${escapeHtml(s.city)}</span>
+                     ${s.airport ? `<span class="text-[10px] font-mono text-slate-400">${escapeHtml(s.airport)}</span>` : ''}
+                     <span class="text-[11px] font-medium text-indigo-600 tabular-nums">&middot; ${s.days}d</span>
+                   </span>
+                   ${idx < stops.length - 1 ? '<span class="text-indigo-400 font-bold">&rarr;</span>' : ''}
+                 `).join('')}
+               </div>
+               <div class="space-y-1.5 pt-1">
+                 ${stops.map((s) => `
+                   <div class="text-xs text-slate-600 leading-relaxed">
+                     <span class="font-semibold text-slate-800">${escapeHtml(s.city)} (${s.days} ${s.days === 1 ? 'day' : 'days'}):</span>
+                     ${s.transfer_from_previous ? `<span class="inline-block mr-1 px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[11px] text-slate-700 font-medium">${escapeHtml(s.transfer_from_previous)}</span>` : ''}
+                     <span>${escapeHtml(s.rationale)}</span>
+                   </div>
+                 `).join('')}
+               </div>
+             </div>`
+          : '';
 
         const daysHtml = (plan.daily_plan || []).map(d => `
           <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-            <div class="flex items-center gap-2 mb-1.5">
+            <div class="flex flex-wrap items-center gap-2 mb-1.5">
               <span class="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-semibold tabular-nums">Day ${d.day}</span>
+              ${d.city ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold">${escapeHtml(d.city)}</span>` : ''}
               <h4 class="font-semibold text-slate-900 text-sm">${escapeHtml(d.title)}</h4>
             </div>
             <ul class="list-disc pl-5 space-y-1 text-xs text-slate-600 leading-relaxed">
@@ -854,6 +911,8 @@
           <div class="rounded-xl bg-blue-50/60 border border-blue-100 p-4 text-slate-800 leading-relaxed text-sm">
             ${escapeHtml(plan.trip_summary)}
           </div>
+
+          ${tripStopsHtml}
 
           ${gettingAroundHtml}
 
@@ -980,6 +1039,7 @@
 
       const totalOptions = topFlights.length + moreFlights.length;
       const lowestPrice = Math.min(...topFlights.map(f => f.price_usd));
+      const activeCurrency = topFlights[0].currency || state.currency || 'USD';
       const destCodes = (state.destinations && state.destinations.length)
         ? state.destinations.join(' · ')
         : topFlights[0].destination;
@@ -1027,7 +1087,7 @@
 
             <div class="text-right shrink-0">
               <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">From</div>
-              <div class="text-xl font-bold text-emerald-700 tabular-nums leading-tight">${formatPrice(lowestPrice)}</div>
+              <div class="text-xl font-bold text-emerald-700 tabular-nums leading-tight">${formatPrice(lowestPrice, activeCurrency)}</div>
               <div class="text-[11px] text-slate-500 tabular-nums">${totalOptions} ${totalOptions === 1 ? 'option' : 'options'}</div>
             </div>
           </div>
@@ -1092,16 +1152,48 @@
     function flightDepartureMinutes(flight) {
       const firstLeg = Array.isArray(flight.legs) && flight.legs[0] ? flight.legs[0] : null;
       const ts = firstLeg ? parseTimestamp(firstLeg.departure_time) : null;
-      return ts ? ts.hour * 60 + ts.minute : 24 * 60;
+      return ts ? ts.hour * 60 + ts.minute : -1;
     }
 
-    function renderFlightCardsIntoSlot(cardsSlot, data, topFlights, moreFlights, { animate = true } = {}) {
+    const TIME_BUCKETS = [
+      { key: 'night', label: 'Night / Early AM', range: '12a – 5a', test: (hr) => hr >= 0 && hr < 5 },
+      { key: 'morning', label: 'Morning', range: '5a – 12p', test: (hr) => hr >= 5 && hr < 12 },
+      { key: 'afternoon', label: 'Afternoon', range: '12p – 6p', test: (hr) => hr >= 12 && hr < 18 },
+      { key: 'evening', label: 'Evening', range: '6p – 12a', test: (hr) => hr >= 18 && hr <= 23 },
+    ];
+
+    const SORT_OPTIONS = [
+      { key: 'price', label: 'Best Price' },
+      { key: 'duration', label: 'Fastest' },
+      { key: 'stops', label: 'Fewest Stops' },
+      { key: 'departure', label: 'Earliest Departure' },
+    ];
+
+    function closeAllFilterPopovers(exceptEl = null) {
+      document.querySelectorAll('.filter-popover-panel').forEach((panel) => {
+        if (panel !== exceptEl) panel.classList.add('hidden');
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.filter-popover-wrap')) {
+        closeAllFilterPopovers();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllFilterPopovers();
+    });
+
+    function renderFlightCardsList(listEl, topFlights, moreFlights, { animate = true, onReset = null } = {}) {
       if (topFlights.length === 0) {
-        cardsSlot.innerHTML = `
-          <div class="rounded-xl bg-white border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
-            No flights match the active top-bar filters. Try resetting a filter above.
+        listEl.innerHTML = `
+          <div class="rounded-xl bg-white border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500 space-y-2">
+            <div>No flights match these filters.</div>
+            ${onReset ? '<button type="button" class="empty-reset-btn px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200 hover:bg-blue-100 transition">Reset filters</button>' : ''}
           </div>
         `;
+        const resetBtn = listEl.querySelector('.empty-reset-btn');
+        if (resetBtn && onReset) resetBtn.addEventListener('click', onReset);
         return;
       }
 
@@ -1136,118 +1228,383 @@
           : renderFlightCard(flight)
       )).join('');
 
-      const snapshotData = { ...data, flights: topFlights, more_flights: moreFlights };
-      cardsSlot.innerHTML = `
-        ${renderTripSnapshot(snapshotData)}
-        <div class="space-y-2.5">
-          ${cardsMarkup}
-          ${moreHtml}
-        </div>
-      `;
+      listEl.innerHTML = `${cardsMarkup}${moreHtml}`;
     }
 
-    function populateFilterBar(allFlights, searchState) {
-      if (!allFlights.length) {
-        gfFilterBar.classList.add('hidden');
-        return;
-      }
+    function mountFlightResultsSection(cardsSlot, data, topDefault, moreDefault, { animate = true } = {}) {
+      const allFlights = [...topDefault, ...moreDefault];
+      const currency = (allFlights[0] && allFlights[0].currency)
+        || (data.search_state && data.search_state.currency)
+        || 'USD';
 
-      // Reset controls to reflect fresh search pool
-      gfSort.value = (searchState && searchState.sort_by && ['price', 'duration', 'stops'].includes(searchState.sort_by))
-        ? searchState.sort_by
+      const defaultSort = (data.search_state && data.search_state.sort_by && ['price', 'duration', 'stops'].includes(data.search_state.sort_by))
+        ? data.search_state.sort_by
         : 'price';
-      gfStops.value = 'any';
-      gfTime.value = 'any';
 
-      // Populate airlines dynamically from actual results
-      const airlines = [...new Set(allFlights.map(f => f.airline).filter(Boolean))].sort();
-      gfAirline.innerHTML = `<option value="all">Airlines: All (${airlines.length})</option>`
-        + airlines.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
-      gfAirline.value = 'all';
+      const prices = allFlights.map(f => Number(f.price_usd || 0));
+      const minPrice = Math.floor(Math.min(...prices));
+      const maxPrice = Math.ceil(Math.max(...prices));
+      const span = Math.max(0, maxPrice - minPrice);
+      const priceStep = span > 20000 ? 500 : span > 4000 ? 100 : span > 500 ? 25 : span > 80 ? 5 : 1;
 
-      // Populate smart price brackets based on min..max prices in this search
-      const prices = allFlights.map(f => f.price_usd);
-      const minP = Math.min(...prices);
-      const maxP = Math.max(...prices);
-      const step = minP < 600 ? 100 : 200;
-      const startCap = Math.ceil((minP + 1) / step) * step;
-      const caps = [];
-      for (let cap = startCap; cap < maxP; cap += step) {
-        caps.push(cap);
-        if (caps.length >= 4) break;
-      }
-      gfPrice.innerHTML = `<option value="any">Price: Any</option>`
-        + caps.map(c => `<option value="${c}">Under $${c}</option>`).join('');
-      gfPrice.value = 'any';
+      // Aggregate actual airlines returned by this search (sorted by lowest fare)
+      const airlineMap = new Map();
+      allFlights.forEach((f) => {
+        const name = (f.airline || '').trim();
+        if (!name) return;
+        const cur = airlineMap.get(name) || { name, count: 0, minFare: Infinity };
+        cur.count += 1;
+        cur.minFare = Math.min(cur.minFare, Number(f.price_usd || 0));
+        airlineMap.set(name, cur);
+      });
+      const airlinesList = [...airlineMap.values()].sort((a, b) => a.minFare - b.minFare || a.name.localeCompare(b.name));
 
-      gfResetBtn.classList.add('hidden');
-      gfCountBadge.textContent = `${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}`;
-      gfFilterBar.classList.remove('hidden');
-    }
-
-    function applyGoogleFlightsFilters() {
-      if (!latestFlightContext) return;
-      const { cardsSlot, data, allFlights, topDefault, moreDefault } = latestFlightContext;
-
-      const sortVal = gfSort.value;
-      const stopsVal = gfStops.value;
-      const airlineVal = gfAirline.value;
-      const priceVal = gfPrice.value;
-      const timeVal = gfTime.value;
-
-      const defaultSort = (data.search_state && data.search_state.sort_by) || 'price';
-      const isDefault = (
-        sortVal === defaultSort &&
-        stopsVal === 'any' &&
-        airlineVal === 'all' &&
-        priceVal === 'any' &&
-        timeVal === 'any'
-      );
-
-      gfResetBtn.classList.toggle('hidden', isDefault);
-
-      if (isDefault) {
-        gfCountBadge.textContent = `${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}`;
-        renderFlightCardsIntoSlot(cardsSlot, data, topDefault, moreDefault, { animate: false });
-        return;
-      }
-
-      let filtered = allFlights.filter((f) => {
-        if (stopsVal === '0' && f.stops > 0) return false;
-        if (stopsVal === '1' && f.stops > 1) return false;
-        if (airlineVal !== 'all' && f.airline !== airlineVal) return false;
-        if (priceVal !== 'any' && f.price_usd > Number(priceVal)) return false;
-        if (timeVal !== 'any') {
+      // Count flights per stop & time bucket for helpful labels
+      const nonstopCount = allFlights.filter(f => f.stops === 0).length;
+      const oneOrLessCount = allFlights.filter(f => f.stops <= 1).length;
+      const bucketCounts = {};
+      TIME_BUCKETS.forEach((b) => {
+        bucketCounts[b.key] = allFlights.filter((f) => {
           const mins = flightDepartureMinutes(f);
-          const hr = Math.floor(mins / 60);
-          if (timeVal === 'morning' && !(hr >= 5 && hr < 12)) return false;
-          if (timeVal === 'afternoon' && !(hr >= 12 && hr < 18)) return false;
-          if (timeVal === 'evening' && !(hr >= 18 && hr <= 23)) return false;
+          if (mins < 0) return false;
+          return b.test(Math.floor(mins / 60));
+        }).length;
+      });
+
+      const filterState = {
+        sort: defaultSort,
+        stops: 'any',
+        airlines: new Set(), // empty = all
+        maxPrice: maxPrice,
+        times: new Set(), // empty = all
+      };
+
+      const uid = `flt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      cardsSlot.innerHTML = `
+        <div class="trip-snapshot-slot">${renderTripSnapshot({ ...data, flights: topDefault, more_flights: moreDefault })}</div>
+        <div class="inline-filter-bar flex flex-wrap items-center gap-2 py-0.5 text-xs" data-uid="${uid}">
+          <!-- Stops pill -->
+          <div class="filter-popover-wrap relative">
+            <button type="button" data-pill="stops" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+              <span class="pill-label">Stops</span>
+              <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <div data-panel="stops" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-56 rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-2 pb-1">Stops</div>
+              ${[
+                ['any', 'Any number of stops', allFlights.length],
+                ['0', 'Nonstop only', nonstopCount],
+                ['1', '1 stop or fewer', oneOrLessCount],
+              ].map(([val, label, cnt]) => `
+                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <span class="inline-flex items-center gap-2 text-slate-700">
+                    <input type="radio" name="${uid}-stops" value="${val}" ${val === 'any' ? 'checked' : ''} class="accent-blue-600" />
+                    <span>${label}</span>
+                  </span>
+                  <span class="text-[11px] text-slate-400 tabular-nums">${cnt}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Airlines pill (strictly from actual available airlines) -->
+          <div class="filter-popover-wrap relative">
+            <button type="button" data-pill="airlines" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+              <span class="pill-label">Airlines</span>
+              <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <div data-panel="airlines" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 max-h-72 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+              <div class="flex items-center justify-between px-2 pb-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Available Airlines (${airlinesList.length})</span>
+                <button type="button" class="clear-airlines-btn text-[11px] font-semibold text-blue-600 hover:underline">All</button>
+              </div>
+              ${airlinesList.map((a) => `
+                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <span class="inline-flex items-center gap-2 text-slate-700 min-w-0">
+                    <input type="checkbox" value="${escapeHtml(a.name)}" class="airline-cb accent-blue-600 rounded" />
+                    <span class="truncate">${escapeHtml(a.name)}</span>
+                    <span class="text-[11px] text-slate-400 tabular-nums">(${a.count})</span>
+                  </span>
+                  <span class="text-[11px] font-medium text-slate-500 tabular-nums shrink-0">${formatPrice(a.minFare, currency)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Price slider pill -->
+          <div class="filter-popover-wrap relative">
+            <button type="button" data-pill="price" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+              <span class="pill-label">Price</span>
+              <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <div data-panel="price" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 rounded-2xl bg-white border border-slate-200 shadow-lg p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Max Price</span>
+                <button type="button" class="clear-price-btn text-[11px] font-semibold text-blue-600 hover:underline">Any</button>
+              </div>
+              <div class="price-readout text-base font-bold text-slate-900 tabular-nums">All prices</div>
+              <input
+                type="range"
+                class="price-range-slider w-full"
+                min="${minPrice}"
+                max="${maxPrice}"
+                step="${priceStep}"
+                value="${maxPrice}"
+                ${minPrice === maxPrice ? 'disabled' : ''}
+              />
+              <div class="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                <span>${formatPrice(minPrice, currency)}</span>
+                <span>${formatPrice(maxPrice, currency)}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Times pill (covers all 24h including Night / Early AM 12a–5a) -->
+          <div class="filter-popover-wrap relative">
+            <button type="button" data-pill="times" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+              <span class="pill-label">Times</span>
+              <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <div data-panel="times" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+              <div class="flex items-center justify-between px-2 pb-1">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departure Time</span>
+                <button type="button" class="clear-times-btn text-[11px] font-semibold text-blue-600 hover:underline">Any</button>
+              </div>
+              ${TIME_BUCKETS.map((b) => `
+                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <span class="inline-flex items-center gap-2 text-slate-700">
+                    <input type="checkbox" value="${b.key}" class="time-cb accent-blue-600 rounded" />
+                    <span>
+                      <span class="font-medium text-slate-800">${b.label}</span>
+                      <span class="block text-[11px] text-slate-400 tabular-nums">${b.range}</span>
+                    </span>
+                  </span>
+                  <span class="text-[11px] text-slate-400 tabular-nums">${bucketCounts[b.key]}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <button type="button" class="inline-reset-btn hidden px-2.5 py-1 rounded-full text-blue-600 hover:bg-blue-50 font-semibold transition">
+            Reset
+          </button>
+
+          <!-- Right-aligned Sort pill + count -->
+          <div class="ml-auto flex items-center gap-2">
+            <span class="inline-count-badge text-[11px] font-medium text-slate-500 tabular-nums">${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}</span>
+            <div class="filter-popover-wrap relative">
+              <button type="button" data-pill="sort" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7h18M6 12h12M10 17h4" /></svg>
+                <span class="pill-label">Sort: ${SORT_OPTIONS.find(o => o.key === defaultSort)?.label || 'Best Price'}</span>
+              </button>
+              <div data-panel="sort" class="filter-popover-panel hidden absolute right-0 top-full mt-1.5 z-30 w-48 rounded-2xl bg-white border border-slate-200 shadow-lg p-2 space-y-0.5">
+                ${SORT_OPTIONS.map((o) => `
+                  <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-slate-700">
+                    <input type="radio" name="${uid}-sort" value="${o.key}" ${o.key === defaultSort ? 'checked' : ''} class="accent-blue-600" />
+                    <span>${o.label}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="flight-cards-list space-y-2.5"></div>
+      `;
+
+      const barEl = cardsSlot.querySelector('.inline-filter-bar');
+      const listEl = cardsSlot.querySelector('.flight-cards-list');
+      const resetBtn = barEl.querySelector('.inline-reset-btn');
+      const countBadge = barEl.querySelector('.inline-count-badge');
+      const priceSlider = barEl.querySelector('.price-range-slider');
+      const priceReadout = barEl.querySelector('.price-readout');
+
+      function setPillActive(pillKey, isActive, labelText) {
+        const btn = barEl.querySelector(`[data-pill="${pillKey}"]`);
+        if (!btn) return;
+        const labelEl = btn.querySelector('.pill-label');
+        if (labelEl) labelEl.textContent = labelText;
+        btn.classList.toggle('bg-blue-50', isActive);
+        btn.classList.toggle('border-blue-300', isActive);
+        btn.classList.toggle('text-blue-700', isActive);
+        btn.classList.toggle('font-semibold', isActive);
+        btn.classList.toggle('bg-white', !isActive);
+        btn.classList.toggle('border-slate-200', !isActive);
+        btn.classList.toggle('text-slate-700', !isActive);
+        btn.classList.toggle('font-medium', !isActive);
+      }
+
+      function applyFilters(firstPaint = false) {
+        const priceActive = filterState.maxPrice < maxPrice;
+        const stopsActive = filterState.stops !== 'any';
+        const airlinesActive = filterState.airlines.size > 0;
+        const timesActive = filterState.times.size > 0;
+        const sortActive = filterState.sort !== defaultSort;
+        const anyActive = priceActive || stopsActive || airlinesActive || timesActive || sortActive;
+
+        // Update pill styles & concise labels
+        setPillActive(
+          'stops',
+          stopsActive,
+          filterState.stops === '0' ? 'Nonstop' : filterState.stops === '1' ? '≤1 stop' : 'Stops',
+        );
+        const airLabel = !airlinesActive
+          ? 'Airlines'
+          : filterState.airlines.size === 1
+            ? [...filterState.airlines][0]
+            : `${filterState.airlines.size} airlines`;
+        setPillActive('airlines', airlinesActive, airLabel);
+
+        const priceLabel = priceActive ? `Up to ${formatPrice(filterState.maxPrice, currency)}` : 'Price';
+        setPillActive('price', priceActive, priceLabel);
+        priceReadout.textContent = priceActive
+          ? `Up to ${formatPrice(filterState.maxPrice, currency)}`
+          : 'All prices';
+
+        const timeLabel = !timesActive
+          ? 'Times'
+          : filterState.times.size === 1
+            ? (TIME_BUCKETS.find(b => b.key === [...filterState.times][0])?.label.split(' ')[0] || 'Times')
+            : `${filterState.times.size} time slots`;
+        setPillActive('times', timesActive, timeLabel);
+
+        const sortObj = SORT_OPTIONS.find(o => o.key === filterState.sort) || SORT_OPTIONS[0];
+        setPillActive('sort', sortActive, `Sort: ${sortObj.label}`);
+
+        resetBtn.classList.toggle('hidden', !anyActive);
+
+        if (!anyActive) {
+          countBadge.textContent = `${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}`;
+          renderFlightCardsList(listEl, topDefault, moreDefault, { animate: firstPaint && animate, onReset: resetFilters });
+          return;
         }
-        return true;
+
+        let filtered = allFlights.filter((f) => {
+          if (filterState.stops === '0' && f.stops > 0) return false;
+          if (filterState.stops === '1' && f.stops > 1) return false;
+          if (airlinesActive && !filterState.airlines.has(f.airline)) return false;
+          if (priceActive && Number(f.price_usd) > filterState.maxPrice) return false;
+          if (timesActive) {
+            const mins = flightDepartureMinutes(f);
+            if (mins < 0) return false;
+            const hr = Math.floor(mins / 60);
+            const matched = [...filterState.times].some((k) => {
+              const bucket = TIME_BUCKETS.find(b => b.key === k);
+              return bucket ? bucket.test(hr) : false;
+            });
+            if (!matched) return false;
+          }
+          return true;
+        });
+
+        filtered = [...filtered].sort((a, b) => {
+          if (filterState.sort === 'duration') return (a.total_duration_minutes - b.total_duration_minutes) || (a.price_usd - b.price_usd);
+          if (filterState.sort === 'stops') return (a.stops - b.stops) || (a.price_usd - b.price_usd);
+          if (filterState.sort === 'departure') {
+            const ma = flightDepartureMinutes(a);
+            const mb = flightDepartureMinutes(b);
+            return ((ma < 0 ? 9999 : ma) - (mb < 0 ? 9999 : mb)) || (a.price_usd - b.price_usd);
+          }
+          return (a.price_usd - b.price_usd) || (a.total_duration_minutes - b.total_duration_minutes);
+        });
+
+        countBadge.textContent = `${filtered.length} of ${allFlights.length}`;
+        renderFlightCardsList(listEl, filtered.slice(0, 6), filtered.slice(6), { animate: false, onReset: resetFilters });
+      }
+
+      function resetFilters() {
+        filterState.sort = defaultSort;
+        filterState.stops = 'any';
+        filterState.airlines.clear();
+        filterState.maxPrice = maxPrice;
+        filterState.times.clear();
+
+        const stopAny = barEl.querySelector(`input[name="${uid}-stops"][value="any"]`);
+        if (stopAny) stopAny.checked = true;
+        const sortDef = barEl.querySelector(`input[name="${uid}-sort"][value="${defaultSort}"]`);
+        if (sortDef) sortDef.checked = true;
+        barEl.querySelectorAll('.airline-cb, .time-cb').forEach((cb) => { cb.checked = false; });
+        if (priceSlider) priceSlider.value = String(maxPrice);
+        applyFilters(false);
+      }
+
+      // Wire popover toggles
+      barEl.querySelectorAll('.filter-pill').forEach((pill) => {
+        pill.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const key = pill.getAttribute('data-pill');
+          const panel = barEl.querySelector(`[data-panel="${key}"]`);
+          if (!panel) return;
+          const willOpen = panel.classList.contains('hidden');
+          closeAllFilterPopovers(panel);
+          panel.classList.toggle('hidden', !willOpen);
+        });
       });
 
-      filtered = [...filtered].sort((a, b) => {
-        if (sortVal === 'duration') return (a.total_duration_minutes - b.total_duration_minutes) || (a.price_usd - b.price_usd);
-        if (sortVal === 'stops') return (a.stops - b.stops) || (a.price_usd - b.price_usd);
-        if (sortVal === 'departure') return (flightDepartureMinutes(a) - flightDepartureMinutes(b)) || (a.price_usd - b.price_usd);
-        return (a.price_usd - b.price_usd) || (a.total_duration_minutes - b.total_duration_minutes);
+      // Stops radio
+      barEl.querySelectorAll(`input[name="${uid}-stops"]`).forEach((radio) => {
+        radio.addEventListener('change', () => {
+          filterState.stops = radio.value;
+          applyFilters(false);
+        });
       });
 
-      gfCountBadge.textContent = `${filtered.length} of ${allFlights.length} matching`;
-      renderFlightCardsIntoSlot(cardsSlot, data, filtered.slice(0, 6), filtered.slice(6), { animate: false });
+      // Sort radio
+      barEl.querySelectorAll(`input[name="${uid}-sort"]`).forEach((radio) => {
+        radio.addEventListener('change', () => {
+          filterState.sort = radio.value;
+          applyFilters(false);
+          closeAllFilterPopovers();
+        });
+      });
+
+      // Airlines multi-select
+      barEl.querySelectorAll('.airline-cb').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) filterState.airlines.add(cb.value);
+          else filterState.airlines.delete(cb.value);
+          applyFilters(false);
+        });
+      });
+      barEl.querySelector('.clear-airlines-btn')?.addEventListener('click', () => {
+        filterState.airlines.clear();
+        barEl.querySelectorAll('.airline-cb').forEach((cb) => { cb.checked = false; });
+        applyFilters(false);
+      });
+
+      // Price range slider (live drag)
+      if (priceSlider) {
+        priceSlider.addEventListener('input', () => {
+          const val = Number(priceSlider.value);
+          filterState.maxPrice = val >= maxPrice ? maxPrice : val;
+          applyFilters(false);
+        });
+      }
+      barEl.querySelector('.clear-price-btn')?.addEventListener('click', () => {
+        filterState.maxPrice = maxPrice;
+        if (priceSlider) priceSlider.value = String(maxPrice);
+        applyFilters(false);
+      });
+
+      // Departure times multi-select
+      barEl.querySelectorAll('.time-cb').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) filterState.times.add(cb.value);
+          else filterState.times.delete(cb.value);
+          applyFilters(false);
+        });
+      });
+      barEl.querySelector('.clear-times-btn')?.addEventListener('click', () => {
+        filterState.times.clear();
+        barEl.querySelectorAll('.time-cb').forEach((cb) => { cb.checked = false; });
+        applyFilters(false);
+      });
+
+      resetBtn.addEventListener('click', resetFilters);
+
+      applyFilters(true);
     }
 
-    [gfSort, gfStops, gfAirline, gfPrice, gfTime].forEach((el) => {
-      el.addEventListener('change', applyGoogleFlightsFilters);
-    });
-    gfResetBtn.addEventListener('click', () => {
-      if (!latestFlightContext) return;
-      populateFilterBar(latestFlightContext.allFlights, latestFlightContext.data.search_state);
-      applyGoogleFlightsFilters();
-    });
-
-    function appendAgentTurn(data, { animate = true, bindFilters = true } = {}) {
+    function appendAgentTurn(data, { animate = true } = {}) {
       const wrapper = document.createElement('div');
       wrapper.className = 'space-y-3';
       const trace = data.debug_trace || {};
@@ -1287,21 +1644,8 @@
 
       const revealCards = () => {
         if (allFlights.length > 0) {
-          renderFlightCardsIntoSlot(cardsSlot, data, topFlights, moreFlights, { animate });
-          if (bindFilters) {
-            latestFlightContext = {
-              cardsSlot,
-              data,
-              allFlights,
-              topDefault: topFlights,
-              moreDefault: moreFlights,
-            };
-            populateFilterBar(allFlights, data.search_state);
-          }
+          mountFlightResultsSection(cardsSlot, data, topFlights, moreFlights, { animate });
           chatScroll.scrollTop = chatScroll.scrollHeight;
-        } else if (bindFilters) {
-          latestFlightContext = null;
-          gfFilterBar.classList.add('hidden');
         }
       };
 
@@ -1341,8 +1685,12 @@
       if (searchState.max_stops !== null && searchState.max_stops !== undefined) {
         statePills.push(['Max Stops', `${searchState.max_stops}`]);
       }
+      const activeCur = (searchState.currency || 'USD').toUpperCase();
+      if (activeCur !== 'USD') {
+        statePills.push(['Currency', activeCur]);
+      }
       if (searchState.max_price_usd !== null && searchState.max_price_usd !== undefined) {
-        statePills.push(['Budget', `<=$${searchState.max_price_usd}`]);
+        statePills.push(['Budget', `<=${formatPrice(searchState.max_price_usd, activeCur)}`]);
       }
       if (searchState.preferred_airlines && searchState.preferred_airlines.length) {
         statePills.push(['Preferred', searchState.preferred_airlines.join(', ')]);
@@ -1485,10 +1833,8 @@
     function startFreshTrip() {
       sessionId = null;
       lastSearchState = {};
-      latestFlightContext = null;
       flightRegistry.clear();
       fallbackBanner.classList.add('hidden');
-      gfFilterBar.classList.add('hidden');
       closeItineraryDrawer();
       chatContainer.innerHTML = '';
       chatContainer.appendChild(emptyState);
@@ -1575,7 +1921,6 @@
 
         sessionId = detail.session_id;
         lastSearchState = detail.search_state || {};
-        latestFlightContext = null;
         flightRegistry.clear();
         fallbackBanner.classList.add('hidden');
         closeItineraryDrawer();
@@ -1585,14 +1930,12 @@
         if (!turns.length) {
           chatContainer.appendChild(emptyState);
           emptyState.classList.remove('hidden');
-          gfFilterBar.classList.add('hidden');
           renderQuickRefines([]);
         } else {
           emptyState.classList.add('hidden');
-          turns.forEach((turn, idx) => {
-            const isLast = idx === turns.length - 1;
+          turns.forEach((turn) => {
             appendUserBubble(turn.user_message);
-            appendAgentTurn(turn, { animate: false, bindFilters: isLast });
+            appendAgentTurn(turn, { animate: false });
           });
           const lastTurn = turns[turns.length - 1];
           if (lastTurn.fallback_notice) showFallbackBanner(lastTurn.fallback_notice);
@@ -1654,7 +1997,11 @@
         const res = await fetch(apiUrl('/chat'), {
           method: 'POST',
           headers: apiHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ session_id: sessionId, message: trimmed }),
+          body: JSON.stringify({
+            session_id: sessionId,
+            message: trimmed,
+            currency: defaultCurrency,
+          }),
         });
         const data = await res.json();
         loader.remove();
@@ -1669,7 +2016,7 @@
           sessionId = data.session_id;
           lastSearchState = data.search_state || {};
           if (data.fallback_notice) showFallbackBanner(data.fallback_notice);
-          appendAgentTurn(data, { animate: true, bindFilters: true });
+          appendAgentTurn(data, { animate: true });
           renderTrace(data.search_state, data.debug_trace, (data.flights || []).length, (data.more_flights || []).length);
           renderQuickRefines(data.quick_refines || []);
           loadTripHistory();

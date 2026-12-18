@@ -12,6 +12,7 @@ from app.fixtures import (
     CITY_TO_AIRPORT,
     COUNTRY_TO_AIRPORTS,
     REGION_TO_AIRPORTS,
+    SUPPORTED_CURRENCIES,
     city_name_for_airport,
 )
 from app.schemas import FlightOption, IntentPatch, SearchState
@@ -328,6 +329,13 @@ def sanitize_intent_patch(
     if clean.max_price_usd is not None and clean.max_price_usd <= 0:
         notes.append("Ignored non-positive price limit.")
         clean.max_price_usd = None
+    if clean.currency is not None:
+        cur = clean.currency.strip().upper()
+        if cur in SUPPORTED_CURRENCIES:
+            clean.currency = cur
+        else:
+            notes.append(f"Unsupported currency '{clean.currency}' ignored; keeping USD.")
+            clean.currency = None
     if clean.trip_length_days is not None and not (1 <= clean.trip_length_days <= 90):
         notes.append("Ignored out-of-range trip length (must be 1-90 days).")
         clean.trip_length_days = None
@@ -464,6 +472,8 @@ def merge_intent_patch(
         base.max_stops = patch.max_stops
     if patch.max_price_usd is not None:
         base.max_price_usd = patch.max_price_usd
+    if patch.currency is not None:
+        base.currency = patch.currency.upper()
 
     # Airline preferences, exclusions, time preference, sorting, and dynamic soft preferences
     if patch.clear_airline_filters:
@@ -860,15 +870,20 @@ def build_quick_refines(
     *,
     needs_clarification: bool = False,
 ) -> list[str]:
-    """Generate 4 dynamic, context-aware next refinement chips based on state + actual flights."""
+    """Generate 4 vacation-focused next-step chips (never duplicating the Flight Filter Bar).
+
+    The inline Filter Bar already handles stops, airlines, price slider, departure times,
+    and sorting. Quick Refine focuses purely on vacation/trip ideas: alternative cities,
+    trip length, nearby months, regional swaps, and cabin/trip-shape pivots.
+    """
     if needs_clarification:
         if not state.origin:
-            return ["Boston (BOS)", "New York (JFK)", "San Francisco (SFO)", "Chicago (ORD)"]
+            return ["Boston (BOS)", "Mumbai (BOM)", "New York (JFK)", "London (LHR)"]
         return [
+            "Thailand in January",
             "Europe this summer",
             "Portugal end of March",
             "Las Vegas 3-day weekend",
-            "Germany for a week",
         ]
 
     all_flights = list(top_flights) + list(more_flights)
@@ -878,81 +893,82 @@ def build_quick_refines(
         if chip and chip not in suggestions:
             suggestions.append(chip)
 
-    # Empty result recovery: suggest relaxing active filters
+    # Empty result recovery: relax active blockers (inline filter bar is hidden on 0 results)
     if not all_flights:
-        if state.max_stops is not None:
+        if state.max_stops == 0:
             add("Allow 1-stop flights")
-        if state.max_layover_hours is not None:
-            add("Allow longer layovers")
-        if state.required_airlines or state.excluded_airlines:
+        if state.required_airlines:
             add("Show all airlines")
         if state.max_price_usd is not None:
             add("Remove budget limit")
         if state.excluded_countries or state.excluded_airports:
-            add("Include all European hubs")
-        add("Try next weekend instead")
+            add("Include nearby hub airports")
+        add("Try shifting dates by a week")
+        add("Explore neighboring destinations")
         return suggestions[:4]
 
-    # 1. Nonstop vs layover refinement (only if actually relevant to the current results)
-    has_nonstop = any(f.stops == 0 for f in all_flights)
-    has_stops = any(f.stops > 0 for f in all_flights)
-    max_lay = max((f.max_layover_minutes for f in all_flights), default=0)
+    # 1. Contextual sister-destination / beach-gateway vacation ideas
+    sister_suggestions: dict[str, list[str]] = {
+        "BKK": ["Compare flying into Phuket instead", "Compare with Bali or Vietnam"],
+        "HKT": ["Compare flying into Bangkok instead", "Compare with Bali or Langkawi"],
+        "HKG": ["Compare with Singapore or Tokyo", "Add Macau or Taipei to compare"],
+        "SIN": ["Compare with Bali or Bangkok", "Compare with Tokyo or Seoul"],
+        "LIS": ["Compare with Porto or Seville", "Explore Italy or Greece instead"],
+        "OPO": ["Compare with Lisbon or Madrid", "Explore southern Spain instead"],
+        "MAD": ["Compare with Barcelona or Lisbon", "Explore Italy instead"],
+        "CDG": ["Compare with Amsterdam or Rome", "Explore Portugal & Spain instead"],
+        "LHR": ["Compare with Dublin or Amsterdam", "Explore Scotland or Lisbon instead"],
+        "FRA": ["Compare with Munich or Zurich", "Explore Austria or Prague instead"],
+        "MUC": ["Compare with Vienna or Zurich", "Explore northern Italy instead"],
+        "BER": ["Compare with Prague or Amsterdam", "Explore Copenhagen or Vienna"],
+        "LAS": ["Compare with Miami or New Orleans", "Compare with Scottsdale or San Diego"],
+        "MEX": ["Compare with Cancún or Oaxaca", "Compare with Costa Rica instead"],
+        "NRT": ["Compare flying into Osaka instead", "Compare with Seoul or Taipei"],
+    }
 
-    if state.max_stops != 0 and has_nonstop and has_stops:
-        add("Nonstop only")
-    elif state.max_layover_hours is None and max_lay > 180:
-        cap_hrs = 3 if max_lay <= 300 else 4
-        add(f"No layovers over {cap_hrs} hours")
+    primary_dest = state.destinations[0] if state.destinations else ""
+    region_lower = (state.destination_region or "").lower()
 
-    # 2. Multi-destination narrowing (e.g., Europe -> focus on cheapest city or skip one)
-    dest_cities = _dedupe(
-        [f.destination_city or city_name_for_airport(f.destination) for f in all_flights]
-    )
-    if len(dest_cities) >= 2:
-        add(f"Focus on {dest_cities[0]} only")
-        if len(dest_cities) >= 3:
-            add(f"Skip {dest_cities[-1]}")
+    if len(state.destinations) >= 2:
+        first_city = city_name_for_airport(state.destinations[0])
+        add(f"Focus just on {first_city}")
+    if primary_dest in sister_suggestions:
+        for idea in sister_suggestions[primary_dest]:
+            add(idea)
+    elif region_lower == "europe":
+        add("Explore Italy or Greece instead")
+        add("Focus on Portugal & Spain")
+    elif region_lower == "thailand":
+        add("Compare flying into Phuket (HKT)")
+        add("Compare with Bali or Vietnam")
+    elif primary_dest:
+        add(f"Compare nearby destinations to {city_name_for_airport(primary_dest)}")
 
-    # 3. Airline-aware refinement using ACTUAL carriers in the fetched pool
-    airlines_in_pool = _dedupe([f.airline for f in all_flights if f.airline])
-    if state.required_airlines or state.excluded_airlines:
-        add("Show all airlines")
-    elif len(airlines_in_pool) >= 2:
-        cheapest_carrier = all_flights[0].airline
-        alt_carrier = next((a for a in airlines_in_pool if a != cheapest_carrier), None)
-        if state.preferred_airlines:
-            add(f"Only {state.preferred_airlines[0]}")
-        else:
-            if alt_carrier:
-                add(f"Prefer {alt_carrier}")
-            add(f"Skip {cheapest_carrier}")
-
-    # 4. Dynamic price threshold based on actual spread
-    prices = [f.price_usd for f in all_flights]
-    min_p, max_p = min(prices), max(prices)
-    if state.max_price_usd is None and (max_p - min_p) >= 100:
-        step = 50 if min_p < 700 else 100
-        cap = int(((min_p + (max_p - min_p) * 0.45) // step + 1) * step)
-        if min_p < cap < max_p:
-            add(f"Under ${cap}")
-
-    # 5. Speed / departure time / trip-length tweaks
-    if state.sort_by != "duration" and len(all_flights) >= 2:
-        add("Fastest flights first")
-    if state.departure_time_preference is None:
-        hours = [h for f in all_flights if (h := _departure_hour(f)) is not None]
-        if any(5 <= h < 12 for h in hours) and any(h >= 12 for h in hours):
-            add("Morning departures only")
-        elif any(h >= 21 or h < 5 for h in hours):
-            add("No red-eye flights")
-
+    # 2. Trip length vacation pivot (extend or shorten)
     if state.trip_type == "round_trip":
         cur_days = state.trip_length_days or DEFAULT_TRIP_DAYS
         if cur_days <= 4:
-            add("Extend to a 5-day trip")
+            add(f"Extend to a {cur_days + 2}-day trip")
+        elif cur_days <= 7:
+            add("Extend to a 10-day vacation")
         else:
-            add("One-way fares instead")
+            add("Shorten to a 7-day trip")
     else:
-        add("Switch to round-trip")
+        add("Price as a 7-day round-trip")
+
+    # 3. Adjacent month / season check
+    if state.candidate_dates:
+        try:
+            dt = date.fromisoformat(state.candidate_dates[0])
+            next_m = 1 if dt.month == 12 else dt.month + 1
+            add(f"Compare prices in {calendar.month_name[next_m]}")
+        except ValueError:
+            pass
+
+    # 4. Cabin or trip-shape upgrade
+    if state.cabin == "economy":
+        add("Check premium economy fares")
+    elif state.cabin != "economy":
+        add("Compare with economy fares")
 
     return suggestions[:4]

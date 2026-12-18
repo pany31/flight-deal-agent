@@ -179,6 +179,7 @@ def build_flight_agent_graph(
                 trip_type=state.trip_type,
                 return_date=state.return_date,
                 cabin=state.cabin,
+                currency=state.currency,
             )
             allowed, notice = usage.check_live_search_allowance(
                 client_ip,
@@ -211,6 +212,7 @@ def build_flight_agent_graph(
                 trip_type=state.trip_type,
                 return_date=state.return_date,
                 cabin=state.cabin,
+                currency=state.currency,
                 allow_network=trace.flight_api_calls < turn_budget,
                 allow_deep_retry=can_deep_retry,
                 force_mock=force_mock,

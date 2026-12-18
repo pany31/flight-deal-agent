@@ -22,7 +22,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from app.config import Settings
-from app.fixtures import REGION_TO_AIRPORTS
+from app.fixtures import REGION_TO_AIRPORTS, format_money
 from app.offline_parser import parse_offline_demo
 from app.schemas import DebugTrace, FlightOption, IntentPatch, SearchState
 
@@ -57,9 +57,13 @@ Rules:
 5. Switching target ("try Portugal instead") -> set the new destination(s) and
    replace_destinations=true. Pure refinements (exclusions, layover, stops, budget) must NOT
    change destinations or destination_region.
-6. Numbers & Sorting: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" -> max_stops=0;
-   "under $800" -> max_price_usd=800; "fastest" -> sort_by="duration"; "fewest stops" ->
-   sort_by="stops".
+6. Numbers, Currency & Sorting: "no layovers over 4 hours" -> max_layover_hours=4; "nonstop" ->
+   max_stops=0; "fastest" -> sort_by="duration"; "fewest stops" -> sort_by="stops".
+   CRITICAL Currency rule: if the user explicitly mentions or hints at a local currency
+   ("50000 rupees", "1 lakh rupees", "₹50k", "INR" -> currency="INR", max_price_usd=50000 or
+   100000; "euros"/"€" -> currency="EUR"; "pounds"/"£" -> currency="GBP"; "CAD" -> currency="CAD";
+   "AUD" -> currency="AUD"; "JPY"/"yen" -> currency="JPY"), set `currency` to that 3-letter ISO
+   code AND set `max_price_usd` to the numeric budget in THAT currency (do NOT convert it to USD!).
 7. Airlines & Preferences (CRITICAL distinction):
    - Soft loyalty/preference ("I am a Delta frequent flyer", "I prefer Delta", "SkyTeam") ->
      set preferred_airlines=["Delta"] (leaves cheaper alternatives visible for comparison!).
@@ -94,8 +98,10 @@ Hard rules:
 2. Treat `today` as the true current date. NEVER suggest dates earlier than `today`, and never
    claim a date within 330 days of `today` is "too far in advance".
 3. NEVER alter, recalculate, or invent prices, durations, layover times, routes, or URLs.
-   Convert raw numbers into natural human formatting: whole dollars ($372, not $372.0),
-   hours/minutes (9h 05m, not 545 min), and 12-hour clock times (5:25 AM, 11:05 PM, not 17:00).
+   Use the EXACT currency from `search_state.currency` / `flight.currency` (e.g., ₹26,400 for INR,
+   €290 for EUR, £250 for GBP, $372 for USD — never output $ when fares are in INR!). Format
+   naturally: whole currency units (₹26,400 or $372, not $372.0), hours/minutes (9h 05m, not
+   545 min), and 12-hour clock times (5:25 AM, 11:05 PM, not 17:00).
 4. Paint the trip first (1-2 vivid, grounded sentences): describe what this trip actually looks
    and feels like for the destination and season (weather/vibe/timing), weaving the travel dates
    and trip length naturally into the sentence. NEVER start with a robotic "Assumed defaults:"
@@ -305,7 +311,7 @@ def template_response(
         else f"{cheapest.stops} stop, {layover_str} layover"
     )
     dur_str = _format_duration(cheapest.total_duration_minutes)
-    price_str = f"${cheapest.price_usd:g}"
+    price_str = format_money(cheapest.price_usd, cheapest.currency)
     lines.append(
         f"- **Best Value:** **{price_str}** on {cheapest.airline} "
         f"({cheapest.origin} → {cheapest.destination}, {dur_str}, {stop_text})."
@@ -315,8 +321,9 @@ def template_response(
     if fastest.id != cheapest.id:
         f_lay = _format_duration(fastest.max_layover_minutes)
         f_stop = "nonstop" if fastest.stops == 0 else f"{fastest.stops} stop, {f_lay} layover"
+        f_price = format_money(fastest.price_usd, fastest.currency)
         lines.append(
-            f"- **Fastest Timing:** **${fastest.price_usd:g}** on {fastest.airline} "
+            f"- **Fastest Timing:** **{f_price}** on {fastest.airline} "
             f"({fastest.origin} → {fastest.destination}, "
             f"{_format_duration(fastest.total_duration_minutes)}, {f_stop})."
         )

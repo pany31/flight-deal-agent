@@ -115,6 +115,23 @@ def parse_offline_demo(message: str, prev_state: SearchState) -> IntentPatch:
         patch.max_stops = 0
     if pm := re.search(r"\b(?:under|below|max)\s*\$\s?(\d{2,5})\b", lower):
         patch.max_price_usd = int(pm.group(1))
+        patch.currency = "USD"
+    elif lakh := re.search(r"\b(\d+(?:\.\d+)?)\s*lakhs?\b", lower):
+        patch.max_price_usd = int(round(float(lakh.group(1)) * 100000))
+        patch.currency = "INR"
+    elif inr := re.search(
+        r"(?:₹|rs\.?|inr)\s?(\d[\d,]{2,7})|(\d[\d,]{2,7})\s*(?:rupees?|inr)\b", lower
+    ):
+        raw_num = (inr.group(1) or inr.group(2) or "").replace(",", "")
+        if raw_num.isdigit():
+            patch.max_price_usd = int(raw_num)
+        patch.currency = "INR"
+    elif "rupee" in lower or "inr" in lower or "₹" in lower:
+        patch.currency = "INR"
+    elif "euro" in lower or "€" in lower:
+        patch.currency = "EUR"
+    elif "pound" in lower or "£" in lower:
+        patch.currency = "GBP"
     if "fastest" in lower or "shortest" in lower:
         patch.sort_by = "duration"
 
