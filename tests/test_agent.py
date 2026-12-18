@@ -38,6 +38,7 @@ from app.schemas import (
     NeighborhoodRecommendation,
     SearchState,
 )
+from app.suggestions import build_suggestions, resolve_nearest_major_hub
 
 
 @dataclass
@@ -1372,3 +1373,129 @@ class TestCurrencyAndMultiCityItinerary:
         short_plan = short_res.json()["itinerary"]
         assert len(short_plan["trip_stops"]) == 1
         assert short_plan["trip_stops"][0]["city"] == "Bangkok"
+
+
+class TestSessionIsolationAndDynamicSuggestions:
+    """Verify per-browser private sessions, IP->major-hub suggestions, and clean user UI."""
+
+    def test_sessions_are_isolated_per_client_id(self, mock_settings: Settings) -> None:
+        client = TestClient(create_app(settings=mock_settings))
+
+        r_a = client.post(
+            "/chat",
+            headers={"X-Client-ID": "browser-alice"},
+            json={"session_id": "alice-trip", "message": "BOS to Europe this summer"},
+        )
+        r_b = client.post(
+            "/chat",
+            headers={"X-Client-ID": "browser-bob"},
+            json={
+                "session_id": "bob-trip",
+                "message": "Mumbai to Thailand in January 50000 rupees",
+            },
+        )
+        assert r_a.status_code == 200 and r_b.status_code == 200
+
+        # Alice only sees Alice's trip; Bob only sees Bob's trip
+        alice_list = client.get("/sessions", headers={"X-Client-ID": "browser-alice"}).json()
+        bob_list = client.get("/sessions", headers={"X-Client-ID": "browser-bob"}).json()
+        assert [s["session_id"] for s in alice_list] == ["alice-trip"]
+        assert [s["session_id"] for s in bob_list] == ["bob-trip"]
+
+        # Cross-user read & delete are blocked
+        assert (
+            client.get(
+                "/sessions/bob-trip", headers={"X-Client-ID": "browser-alice"}
+            ).status_code
+            == 404
+        )
+        del_cross = client.delete(
+            "/sessions/bob-trip", headers={"X-Client-ID": "browser-alice"}
+        ).json()
+        assert del_cross["cleared"] is False
+        # Bob's trip is still intact for Bob
+        assert (
+            client.get(
+                "/sessions/bob-trip", headers={"X-Client-ID": "browser-bob"}
+            ).status_code
+            == 200
+        )
+
+    def test_nearest_major_hub_and_dynamic_suggestions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Pune, India -> nearest major hub is Mumbai (BOM), INR
+        pune_hub = resolve_nearest_major_hub(18.5204, 73.8567, country_code="IN")
+        assert pune_hub is not None
+        assert pune_hub.iata == "BOM"
+        assert pune_hub.currency == "INR"
+
+        # Worcester, MA -> nearest major hub is Boston (BOS), USD
+        worcester_hub = resolve_nearest_major_hub(42.2626, -71.8023, country_code="US")
+        assert worcester_hub is not None
+        assert worcester_hub.iata == "BOS"
+
+        # Origin override endpoint for Mumbai returns 3 INR prompt-teaching cards
+        mock_cfg = Settings(
+            mock_mode=True,
+            openrouter_api_key="",
+            serpapi_api_key="",
+            sqlite_cache_path=str(tmp_path / "sug.db"),
+        )
+        client = TestClient(create_app(settings=mock_cfg))
+        bom_res = client.get("/suggestions?origin=BOM")
+        assert bom_res.status_code == 200
+        bom_data = bom_res.json()
+        assert bom_data["detected_hub"] == "BOM"
+        assert bom_data["currency"] == "INR"
+        assert bom_data["location_detected"] is True
+        assert len(bom_data["suggestions"]) == 3
+        assert all("Mumbai" in c["prompt"] for c in bom_data["suggestions"])
+        assert all("₹" in c["prompt"] for c in bom_data["suggestions"])
+
+        # Localhost / mock fallback returns origin-free cards (never hardcoded BOS)
+        fb_res = client.get("/suggestions")
+        assert fb_res.status_code == 200
+        fb_data = fb_res.json()
+        assert fb_data["location_detected"] is False
+        assert len(fb_data["suggestions"]) == 3
+        assert all(
+            "BOS" not in c["prompt"] and "Boston" not in c["prompt"]
+            for c in fb_data["suggestions"]
+        )
+
+        # Public GeoIP lookup resolves & caches in SQLite (2nd call hits cache)
+        geo_calls: list[str] = []
+
+        def fake_geo_get(self: Any, url: str, **kwargs: Any) -> httpx.Response:
+            geo_calls.append(url)
+            req = httpx.Request("GET", url)
+            return httpx.Response(
+                200,
+                json={
+                    "latitude": "18.5204",
+                    "longitude": "73.8567",
+                    "country_code": "IN",
+                    "city": "Pune",
+                },
+                request=req,
+            )
+
+        monkeypatch.setattr(httpx.Client, "get", fake_geo_get)
+        cache = SQLiteFlightCache(db_path=tmp_path / "geo.db")
+        s1 = build_suggestions(ip_address="49.36.10.20", cache=cache, mock_mode=False)
+        s2 = build_suggestions(ip_address="49.36.10.20", cache=cache, mock_mode=False)
+        assert s1.detected_hub == "BOM" and s2.detected_hub == "BOM"
+        assert len(geo_calls) == 1  # Cached on second call!
+
+    def test_ui_hides_dev_chrome_uses_dynamic_cards_and_focus_scrolling(
+        self, api_client: TestClient
+    ) -> None:
+        html = api_client.get("/").text
+        assert 'id="starter-grid"' in html
+        assert 'id="shuffle-suggestions-btn"' in html
+        assert "Best trips from BOS to Europe end of March" not in html
+        assert "X-Client-ID" in html
+        assert "const debugMode =" in html
+        assert "scrollIntoView" in html
+        assert "chatScroll.scrollTop = chatScroll.scrollHeight" not in html

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import time
 import uuid
 from pathlib import Path
@@ -24,12 +26,21 @@ from app.schemas import (
     ItineraryRequest,
     ItineraryResponse,
     SearchState,
+    SuggestionsResponse,
     TripSessionDetail,
     TripSessionSummary,
 )
+from app.suggestions import build_suggestions
 from app.usage import UsageTracker, extract_client_ip, is_vip_request
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+logger = logging.getLogger("flight_deal_agent")
+
+
+def _normalize_client_id(raw: str | None) -> str:
+    if not raw:
+        return ""
+    return re.sub(r"[^a-zA-Z0-9_-]", "", raw.strip())[:64]
 
 
 def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> FastAPI:
@@ -91,17 +102,34 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
                 info["llm_check"] = result
         return info
 
+    @app.get("/suggestions", response_model=SuggestionsResponse)
+    def get_suggestions(
+        request: Request,
+        origin: str | None = Query(default=None, description="Optional IATA override"),
+    ) -> SuggestionsResponse:
+        cfg = _active_settings()
+        cache, _ = _stores(cfg)
+        client_ip = extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers)
+        return build_suggestions(
+            ip_address=client_ip,
+            origin_override=origin,
+            cache=cache,
+            mock_mode=cfg.mock_mode,
+        )
+
     @app.post("/chat", response_model=ChatResponse)
     def chat(
         payload: ChatRequest,
         request: Request,
         vip: str | None = Query(default=None),
         x_vip_token: str | None = Header(default=None, alias="X-VIP-Token"),
+        x_client_id: str | None = Header(default=None, alias="X-Client-ID"),
     ) -> ChatResponse:
         cfg = _active_settings()
         cache, usage = _stores(cfg)
+        client_id = _normalize_client_id(x_client_id)
         session_id = payload.session_id or str(uuid.uuid4())
-        prev_state = cache.get_session(session_id)
+        prev_state = cache.get_session(session_id, client_id=client_id)
         if payload.currency and payload.currency.strip():
             requested_cur = payload.currency.strip().upper()
             # Apply active UI currency before parse_intent (prompt currency still takes priority)
@@ -149,9 +177,29 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
             debug_trace=trace,
             timestamp=time.time(),
         )
+        if trace.errors:
+            logger.warning(
+                "chat warnings session=%s mode=%s errors=%s",
+                session_id,
+                trace.mode,
+                trace.errors,
+            )
+        if fallback_notice:
+            logger.info("chat fallback session=%s notice=%s", session_id, fallback_notice)
+        logger.info(
+            "chat turn session=%s mode=%s llm=%s calls=%d fetched=%d shown=%d",
+            session_id,
+            trace.mode,
+            trace.llm_model_used or trace.llm_mode,
+            trace.flight_api_calls,
+            trace.flights_fetched,
+            len(flights),
+        )
+
         cache.save_session(
             session_id,
             updated_state,
+            client_id=client_id,
             title=trip_title,
             subtitle=trip_subtitle,
             turn=turn,
@@ -198,25 +246,37 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/sessions", response_model=list[TripSessionSummary])
-    def list_sessions(limit: int = Query(default=30, ge=1, le=100)) -> list[TripSessionSummary]:
+    def list_sessions(
+        limit: int = Query(default=30, ge=1, le=100),
+        x_client_id: str | None = Header(default=None, alias="X-Client-ID"),
+    ) -> list[TripSessionSummary]:
         cfg = _active_settings()
         cache, _ = _stores(cfg)
-        return cache.list_sessions(limit=limit)
+        client_id = _normalize_client_id(x_client_id)
+        return cache.list_sessions(client_id=client_id, limit=limit)
 
     @app.get("/sessions/{session_id}", response_model=TripSessionDetail)
-    def get_session(session_id: str) -> TripSessionDetail:
+    def get_session(
+        session_id: str,
+        x_client_id: str | None = Header(default=None, alias="X-Client-ID"),
+    ) -> TripSessionDetail:
         cfg = _active_settings()
         cache, _ = _stores(cfg)
-        detail = cache.get_session_detail(session_id)
+        client_id = _normalize_client_id(x_client_id)
+        detail = cache.get_session_detail(session_id, client_id=client_id)
         if detail is None:
             raise HTTPException(status_code=404, detail="Trip session not found")
         return detail
 
     @app.delete("/sessions/{session_id}")
-    def reset_session(session_id: str) -> dict[str, Any]:
+    def reset_session(
+        session_id: str,
+        x_client_id: str | None = Header(default=None, alias="X-Client-ID"),
+    ) -> dict[str, Any]:
         cfg = _active_settings()
         cache, _ = _stores(cfg)
-        existed = cache.delete_session(session_id)
+        client_id = _normalize_client_id(x_client_id)
+        existed = cache.delete_session(session_id, client_id=client_id)
         return {"session_id": session_id, "cleared": existed}
 
     return app

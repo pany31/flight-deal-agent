@@ -274,6 +274,25 @@ class TripSessionDetail(BaseModel):
     updated_at: float
 
 
+class SuggestionCard(BaseModel):
+    """Dynamic location-aware starter prompt card returned by GET /suggestions."""
+
+    badge: str
+    title: str
+    prompt: str
+    accent: Literal["blue", "emerald", "amber", "indigo"] = "blue"
+
+
+class SuggestionsResponse(BaseModel):
+    """Response payload for GET /suggestions."""
+
+    detected_hub: str | None = None
+    detected_city: str | None = None
+    currency: str = "USD"
+    location_detected: bool = False
+    suggestions: list[SuggestionCard] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Lazy-Loaded Click-to-Itinerary & Affiliate Deep-Link Schemas
 # ---------------------------------------------------------------------------

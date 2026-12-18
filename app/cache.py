@@ -63,6 +63,7 @@ class SQLiteFlightCache:
                 """
                 CREATE TABLE IF NOT EXISTS chat_sessions (
                     session_id TEXT PRIMARY KEY,
+                    client_id TEXT NOT NULL DEFAULT '',
                     state_json TEXT NOT NULL,
                     title TEXT NOT NULL DEFAULT 'New Trip',
                     subtitle TEXT NOT NULL DEFAULT '',
@@ -71,10 +72,23 @@ class SQLiteFlightCache:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS geoip_cache (
+                    ip_address TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    fetched_at REAL NOT NULL
+                )
+                """
+            )
             # Safe forward migration for existing SQLite databases created before trip history
             existing_cols = {
                 row[1] for row in conn.execute("PRAGMA table_info(chat_sessions)").fetchall()
             }
+            if "client_id" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN client_id TEXT NOT NULL DEFAULT ''"
+                )
             if "title" not in existing_cols:
                 conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN title TEXT NOT NULL DEFAULT 'New Trip'"
@@ -298,16 +312,61 @@ class SQLiteFlightCache:
             conn.commit()
 
     # ------------------------------------------------------------------
-    # Persistent Chat Sessions (survives uvicorn --reload and restarts)
+    # Geo-IP Cache (24h TTL per visitor IP)
     # ------------------------------------------------------------------
 
-    def get_session(self, session_id: str) -> SearchState:
-        """Load SearchState for session_id, or return a fresh SearchState if not found."""
+    def get_geoip(self, ip_address: str, *, now: float | None = None) -> dict[str, Any] | None:
+        """Return cached geo-IP payload if present and within 24h TTL, else None."""
+        current_ts = time.time() if now is None else now
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT state_json FROM chat_sessions WHERE session_id = ?",
-                (session_id,),
+                "SELECT payload_json, fetched_at FROM geoip_cache WHERE ip_address = ?",
+                (ip_address.strip(),),
             ).fetchone()
+        if row is None:
+            return None
+        payload_json, fetched_at = row
+        if (current_ts - float(fetched_at)) >= self.ttl_seconds:
+            return None
+        data = json.loads(payload_json)
+        return data if isinstance(data, dict) else None
+
+    def set_geoip(
+        self,
+        ip_address: str,
+        payload: dict[str, Any],
+        *,
+        now: float | None = None,
+    ) -> None:
+        """Store or overwrite cached geo-IP lookup for an IP address."""
+        current_ts = time.time() if now is None else now
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO geoip_cache (ip_address, payload_json, fetched_at)
+                VALUES (?, ?, ?)
+                """,
+                (ip_address.strip(), json.dumps(payload), current_ts),
+            )
+            conn.commit()
+
+    # ------------------------------------------------------------------
+    # Persistent Chat Sessions (scoped per browser client_id)
+    # ------------------------------------------------------------------
+
+    def get_session(self, session_id: str, *, client_id: str | None = None) -> SearchState:
+        """Load SearchState for session_id (enforcing client_id ownership when provided)."""
+        with self._connect() as conn:
+            if client_id is not None:
+                row = conn.execute(
+                    "SELECT state_json FROM chat_sessions WHERE session_id = ? AND client_id = ?",
+                    (session_id, client_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT state_json FROM chat_sessions WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
         if row is None:
             return SearchState()
         try:
@@ -320,19 +379,20 @@ class SQLiteFlightCache:
         session_id: str,
         state: SearchState,
         *,
+        client_id: str = "",
         title: str = "New Trip",
         subtitle: str = "",
         turn: ChatTurnRecord | None = None,
     ) -> None:
-        """Persist SearchState, trip-themed title, and optional new conversation turn."""
+        """Persist SearchState, client ownership, trip title, and optional conversation turn."""
         now_ts = time.time()
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT turns_json FROM chat_sessions WHERE session_id = ?",
+                "SELECT turns_json, client_id FROM chat_sessions WHERE session_id = ?",
                 (session_id,),
             ).fetchone()
             existing_turns: list[dict[str, Any]] = []
-            if row and row[0]:
+            if row and row[0] and (not row[1] or row[1] == client_id):
                 try:
                     parsed = json.loads(row[0])
                     if isinstance(parsed, list):
@@ -346,11 +406,12 @@ class SQLiteFlightCache:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO chat_sessions
-                    (session_id, state_json, title, subtitle, turns_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (session_id, client_id, state_json, title, subtitle, turns_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
+                    client_id,
                     state.model_dump_json(),
                     title,
                     subtitle,
@@ -360,18 +421,32 @@ class SQLiteFlightCache:
             )
             conn.commit()
 
-    def list_sessions(self, *, limit: int = 30) -> list[TripSessionSummary]:
-        """Return saved trip sessions ordered most-recent first."""
+    def list_sessions(
+        self, *, client_id: str | None = None, limit: int = 30
+    ) -> list[TripSessionSummary]:
+        """Return saved trip sessions scoped to client_id, ordered most-recent first."""
         with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT session_id, state_json, title, subtitle, turns_json, updated_at
-                FROM chat_sessions
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (int(limit),),
-            ).fetchall()
+            if client_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT session_id, state_json, title, subtitle, turns_json, updated_at
+                    FROM chat_sessions
+                    WHERE client_id = ?
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (client_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT session_id, state_json, title, subtitle, turns_json, updated_at
+                    FROM chat_sessions
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
 
         summaries: list[TripSessionSummary] = []
         for sid, state_json, title, subtitle, turns_json, updated_at in rows:
@@ -399,17 +474,29 @@ class SQLiteFlightCache:
             )
         return summaries
 
-    def get_session_detail(self, session_id: str) -> TripSessionDetail | None:
-        """Load full saved trip history for session_id, or None if not found."""
+    def get_session_detail(
+        self, session_id: str, *, client_id: str | None = None
+    ) -> TripSessionDetail | None:
+        """Load full saved trip history for session_id (scoped to client_id when provided)."""
         with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT state_json, title, subtitle, turns_json, updated_at
-                FROM chat_sessions
-                WHERE session_id = ?
-                """,
-                (session_id,),
-            ).fetchone()
+            if client_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT state_json, title, subtitle, turns_json, updated_at
+                    FROM chat_sessions
+                    WHERE session_id = ? AND client_id = ?
+                    """,
+                    (session_id, client_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT state_json, title, subtitle, turns_json, updated_at
+                    FROM chat_sessions
+                    WHERE session_id = ?
+                    """,
+                    (session_id,),
+                ).fetchone()
         if row is None:
             return None
         state_json, title, subtitle, turns_json, updated_at = row
@@ -434,13 +521,19 @@ class SQLiteFlightCache:
             updated_at=float(updated_at),
         )
 
-    def delete_session(self, session_id: str) -> bool:
-        """Delete a persisted session. Returns True if a row existed."""
+    def delete_session(self, session_id: str, *, client_id: str | None = None) -> bool:
+        """Delete a persisted session (scoped to client_id when provided)."""
         with self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM chat_sessions WHERE session_id = ?",
-                (session_id,),
-            )
+            if client_id is not None:
+                cur = conn.execute(
+                    "DELETE FROM chat_sessions WHERE session_id = ? AND client_id = ?",
+                    (session_id, client_id),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM chat_sessions WHERE session_id = ?",
+                    (session_id,),
+                )
             conn.commit()
             return cur.rowcount > 0
 

@@ -139,11 +139,11 @@
         </h1>
         <p class="text-[11px] text-slate-500 leading-tight hidden sm:block">Price-First Flight Discovery &amp; Instant Trip Planner</p>
       </div>
-      <span id="mode-badge" class="hidden sm:inline-flex ml-1 items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+      <span id="mode-badge" class="hidden ml-1 items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
         Loading...
       </span>
-      <span id="llm-badge" class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
+      <span id="llm-badge" class="hidden items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-pulse"></span>
         Checking LLM...
       </span>
@@ -177,7 +177,7 @@
         id="trace-toggle-btn"
         type="button"
         title="Agent Trace"
-        class="h-9 sm:h-8 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition"
+        class="hidden h-9 sm:h-8 items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition"
       >
         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -278,38 +278,33 @@
             <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 mb-2">
               Find the best fare, then plan your whole trip in one click.
             </h2>
-            <p class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto mb-6 sm:mb-8">
+            <p class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto mb-5 sm:mb-7">
               Defaults to 7-day Friday-to-Friday round-trips. Refine by country, layover, or budget—then click <strong>Plan This Trip &rarr;</strong> on any flight for a tailored itinerary and booking links.
             </p>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left max-w-2xl mx-auto">
+            <div class="max-w-2xl mx-auto flex items-center justify-between gap-2 mb-2.5 px-0.5">
+              <span id="suggestions-location-label" class="text-[11px] font-medium text-slate-500">
+                Trip inspiration
+              </span>
               <button
+                id="shuffle-suggestions-btn"
                 type="button"
-                data-prompt="Best trips from BOS to Europe end of March"
-                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 hover:bg-blue-50/40 transition"
               >
-                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Europe Discovery</div>
-                <div class="text-xs text-slate-500 leading-relaxed">"Best trips from BOS to Europe end of March"</div>
-              </button>
-
-              <button
-                type="button"
-                data-prompt="Find cheap flights from BOS to Portugal this summer"
-                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
-              >
-                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Summer Getaway</div>
-                <div class="text-xs text-slate-500 leading-relaxed">"Find cheap flights from BOS to Portugal this summer"</div>
-              </button>
-
-              <button
-                type="button"
-                data-prompt="Trips to Germany for a week"
-                class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left"
-              >
-                <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 mb-1">Smart Clarification</div>
-                <div class="text-xs text-slate-500 leading-relaxed">"Trips to Germany for a week"</div>
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Shuffle ideas</span>
               </button>
             </div>
+
+            <div id="starter-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left max-w-2xl mx-auto">
+              <!-- Populated dynamically via GET /suggestions -->
+            </div>
+
+            <p class="mt-4 text-[11px] text-slate-400 max-w-lg mx-auto">
+              <span class="font-medium text-slate-500">Great prompts include:</span> origin &middot; destination &middot; month &amp; duration &middot; budget or stop preference
+            </p>
           </section>
 
         </div>
@@ -420,13 +415,28 @@
   <script>
     const urlParams = new URLSearchParams(window.location.search);
     const vipToken = (urlParams.get('vip') || '').trim();
+    const debugMode = Boolean(vipToken) || urlParams.get('debug') === '1';
+
+    function getOrCreateClientId() {
+      const storageKey = 'fda_client_id';
+      let cid = (localStorage.getItem(storageKey) || '').trim();
+      if (!cid) {
+        cid = (window.crypto && typeof window.crypto.randomUUID === 'function')
+          ? window.crypto.randomUUID()
+          : `cid-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem(storageKey, cid);
+      }
+      return cid;
+    }
+    const clientId = getOrCreateClientId();
 
     let sessionId = null;
     let lastSearchState = {};
     let isLoading = false;
-    let traceOpen = window.innerWidth >= 1280;
+    let traceOpen = debugMode && window.innerWidth >= 1280;
     let tripsOpen = window.innerWidth >= 1024;
     let savedTripsCache = [];
+    const hasSavedCurrency = Boolean(localStorage.getItem('fda_currency'));
     let defaultCurrency = (localStorage.getItem('fda_currency') || 'USD').toUpperCase();
     const flightRegistry = new Map();
 
@@ -447,6 +457,9 @@
     const chatContainer = document.getElementById('chat-container');
     const chatScroll = document.getElementById('chat-scroll');
     const emptyState = document.getElementById('empty-state');
+    const starterGrid = document.getElementById('starter-grid');
+    const suggestionsLocationLabel = document.getElementById('suggestions-location-label');
+    const shuffleSuggestionsBtn = document.getElementById('shuffle-suggestions-btn');
     const refinementBar = document.getElementById('refinement-bar');
     const refinementChips = document.getElementById('refinement-chips');
     const chatForm = document.getElementById('chat-form');
@@ -512,9 +525,17 @@
     }
 
     function apiHeaders(extra = {}) {
-      const headers = { ...extra };
+      const headers = { 'X-Client-ID': clientId, ...extra };
       if (vipToken) headers['X-VIP-Token'] = vipToken;
       return headers;
+    }
+
+    // Reveal developer/trace chrome only in VIP or ?debug=1 mode
+    if (debugMode) {
+      traceToggleBtn.classList.remove('hidden');
+      traceToggleBtn.classList.add('inline-flex');
+      modeBadge.classList.add('sm:inline-flex');
+      llmBadge.classList.add('lg:inline-flex');
     }
 
     function showFallbackBanner(notice) {
@@ -1095,17 +1116,20 @@
       }
     });
 
-    function appendUserBubble(text) {
+    function appendUserBubble(text, { scrollToStart = true } = {}) {
       emptyState.classList.add('hidden');
       const wrapper = document.createElement('div');
-      wrapper.className = 'flex justify-end';
+      wrapper.className = 'user-turn-anchor flex justify-end scroll-mt-3';
       wrapper.innerHTML = `
         <div class="max-w-[82%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-4 py-2.5 text-sm leading-relaxed shadow-2xs">
           ${escapeHtml(text)}
         </div>
       `;
       chatContainer.appendChild(wrapper);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
+      if (scrollToStart) {
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return wrapper;
     }
 
     function appendLoadingBubble() {
@@ -1132,7 +1156,6 @@
         </span>
       `;
       chatContainer.appendChild(el);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
 
       const statusEl = el.querySelector('.loader-status');
       const timer = setInterval(() => {
@@ -1232,7 +1255,6 @@
         idx = Math.min(tokens.length, idx + chunkSize);
         const partial = tokens.slice(0, idx).join('');
         targetEl.innerHTML = renderMarkdownLite(partial);
-        chatScroll.scrollTop = chatScroll.scrollHeight;
 
         if (idx >= tokens.length) {
           clearInterval(timer);
@@ -1769,7 +1791,7 @@
         : 'bg-white border-slate-200 text-slate-700';
       if (llmDown) bubbleClass = 'bg-red-50 border-red-200 text-red-900';
 
-      const warningNotice = (!llmDown && errors.length)
+      const warningNotice = (debugMode && !llmDown && errors.length)
         ? `<div class="mt-2.5 pt-2 border-t border-amber-200 text-[11px] text-amber-800">
              &#9888; ${errors.length} warning${errors.length > 1 ? 's' : ''} on this turn. See Agent Trace.
            </div>`
@@ -1789,7 +1811,6 @@
       wrapper.appendChild(cardsSlot);
 
       chatContainer.appendChild(wrapper);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
 
       const topFlights = Array.isArray(data.flights) ? data.flights : [];
       const moreFlights = Array.isArray(data.more_flights) ? data.more_flights : [];
@@ -1798,7 +1819,6 @@
       const revealCards = () => {
         if (allFlights.length > 0) {
           mountFlightResultsSection(cardsSlot, data, topFlights, moreFlights, { animate });
-          chatScroll.scrollTop = chatScroll.scrollHeight;
         }
       };
 
@@ -2001,6 +2021,7 @@
         </div>
       `;
       renderTripHistory();
+      loadSuggestions();
       if (window.innerWidth < 1024 && tripsOpen) {
         tripsOpen = false;
         syncTripsSidebar();
@@ -2093,8 +2114,9 @@
           renderQuickRefines([]);
         } else {
           emptyState.classList.add('hidden');
+          let lastUserEl = null;
           turns.forEach((turn) => {
-            appendUserBubble(turn.user_message);
+            lastUserEl = appendUserBubble(turn.user_message, { scrollToStart: false });
             appendAgentTurn(turn, { animate: false });
           });
           const lastTurn = turns[turns.length - 1];
@@ -2106,6 +2128,9 @@
             (lastTurn.more_flights || []).length,
           );
           renderQuickRefines(lastTurn.quick_refines || []);
+          if (lastUserEl) {
+            lastUserEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+          }
         }
 
         renderTripHistory();
@@ -2113,7 +2138,6 @@
           tripsOpen = false;
           syncTripsSidebar();
         }
-        chatScroll.scrollTop = chatScroll.scrollHeight;
       } catch (_) {}
     }
 
@@ -2207,50 +2231,115 @@
       sendMessage(chatInput.value);
     });
 
-    document.querySelectorAll('.starter-chip').forEach((btn) => {
-      btn.addEventListener('click', () => sendMessage(btn.dataset.prompt || ''));
-    });
+    const ACCENT_BADGE_CLASSES = {
+      emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      blue: 'bg-blue-50 text-blue-700 border-blue-200/80',
+      amber: 'bg-amber-50 text-amber-800 border-amber-200/80',
+      indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
+    };
+
+    function renderSuggestionCards(payload) {
+      if (!starterGrid) return;
+      const cards = Array.isArray(payload && payload.suggestions) ? payload.suggestions : [];
+      if (suggestionsLocationLabel) {
+        if (payload && payload.location_detected && payload.detected_city && payload.detected_hub) {
+          suggestionsLocationLabel.textContent = `Ideas near ${payload.detected_city} (${payload.detected_hub})`;
+        } else {
+          suggestionsLocationLabel.textContent = 'Trip inspiration (add your departure city)';
+        }
+      }
+      if (!cards.length) return;
+      starterGrid.innerHTML = cards.map((card) => {
+        const badgeCls = ACCENT_BADGE_CLASSES[card.accent] || ACCENT_BADGE_CLASSES.blue;
+        return `
+          <button
+            type="button"
+            data-prompt="${escapeHtml(card.prompt)}"
+            class="starter-chip group p-3.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:shadow-xs transition text-left flex flex-col justify-between gap-2"
+          >
+            <div class="space-y-1.5">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeCls}">
+                ${escapeHtml(card.badge)}
+              </span>
+              <div class="text-xs font-semibold text-slate-900 group-hover:text-blue-600 transition">
+                ${escapeHtml(card.title)}
+              </div>
+              <div class="text-xs text-slate-500 leading-relaxed">
+                &ldquo;${escapeHtml(card.prompt)}&rdquo;
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    async function loadSuggestions({ applyAutoCurrency = false } = {}) {
+      try {
+        const res = await fetch(apiUrl('/suggestions'), { headers: apiHeaders() });
+        if (!res.ok) return;
+        const payload = await res.json();
+        renderSuggestionCards(payload);
+        if (applyAutoCurrency && !hasSavedCurrency && payload.currency && CURRENCY_SYMBOLS[payload.currency]) {
+          defaultCurrency = payload.currency;
+          syncCurrencySelect(payload.currency);
+        }
+      } catch (_) {}
+    }
+
+    if (starterGrid) {
+      starterGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('.starter-chip');
+        if (!btn) return;
+        sendMessage(btn.dataset.prompt || '');
+      });
+    }
+    if (shuffleSuggestionsBtn) {
+      shuffleSuggestionsBtn.addEventListener('click', () => loadSuggestions());
+    }
 
     sidebarNewTripBtn.addEventListener('click', startFreshTrip);
     if (collapsedNewTripBtn) collapsedNewTripBtn.addEventListener('click', startFreshTrip);
 
-    // Load saved Trips history on boot
+    // Load per-browser Trips history and location-aware dynamic suggestion cards on boot
     loadTripHistory();
+    loadSuggestions({ applyAutoCurrency: true });
 
-    // Check /health on boot: data mode + real LLM ping + VIP status
-    fetch(apiUrl('/health?check_llm=true'), { headers: apiHeaders() })
-      .then((r) => r.json())
-      .then((info) => {
-        if (info.mock_mode) {
-          const mockHtml = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> MOCK FLIGHTS`;
-          modeBadge.innerHTML = mockHtml;
-          if (traceModeBadge) traceModeBadge.innerHTML = mockHtml;
-        } else {
-          const liveHtml = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
-          modeBadge.innerHTML = liveHtml;
-          if (traceModeBadge) traceModeBadge.innerHTML = liveHtml;
-        }
-        if (info.vip_active) {
-          vipBadge.classList.add('sm:inline-flex');
-        }
-        const check = info.llm_check || {};
-        if (info.llm_mode === 'offline_demo') {
-          llmBadge.className = 'hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0';
-          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> OFFLINE DEMO PARSER`;
-        } else if (check.ok) {
-          const warn = (check.warnings || []).length > 0;
-          llmBadge.className = `hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${warn ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`;
-          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${warn ? 'bg-amber-500' : 'bg-emerald-500'}"></span> LLM: ${escapeHtml(check.model || info.model)}${warn ? ' (backup)' : ''}`;
-        } else {
-          llmBadge.className = 'hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-300 shrink-0';
-          llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> LLM ERROR`;
-          llmBadge.title = check.error || 'LLM unavailable';
-        }
-      })
-      .catch(() => {
-        modeBadge.textContent = 'OFFLINE';
-        llmBadge.textContent = 'LLM UNKNOWN';
-      });
+    // Check /health on boot only in developer/VIP mode so regular users see a clean travel UI
+    if (debugMode) {
+      fetch(apiUrl('/health?check_llm=true'), { headers: apiHeaders() })
+        .then((r) => r.json())
+        .then((info) => {
+          if (info.mock_mode) {
+            const mockHtml = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> MOCK FLIGHTS`;
+            modeBadge.innerHTML = mockHtml;
+            if (traceModeBadge) traceModeBadge.innerHTML = mockHtml;
+          } else {
+            const liveHtml = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
+            modeBadge.innerHTML = liveHtml;
+            if (traceModeBadge) traceModeBadge.innerHTML = liveHtml;
+          }
+          if (info.vip_active) {
+            vipBadge.classList.add('sm:inline-flex');
+          }
+          const check = info.llm_check || {};
+          if (info.llm_mode === 'offline_demo') {
+            llmBadge.className = 'hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0';
+            llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> OFFLINE DEMO PARSER`;
+          } else if (check.ok) {
+            const warn = (check.warnings || []).length > 0;
+            llmBadge.className = `hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${warn ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`;
+            llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${warn ? 'bg-amber-500' : 'bg-emerald-500'}"></span> LLM: ${escapeHtml(check.model || info.model)}${warn ? ' (backup)' : ''}`;
+          } else {
+            llmBadge.className = 'hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-300 shrink-0';
+            llmBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> LLM ERROR`;
+            llmBadge.title = check.error || 'LLM unavailable';
+          }
+        })
+        .catch(() => {
+          modeBadge.textContent = 'OFFLINE';
+          llmBadge.textContent = 'LLM UNKNOWN';
+        });
+    }
   </script>
 </body>
 </html>
