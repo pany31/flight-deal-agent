@@ -1144,6 +1144,14 @@ class TestTripHistoryAndDynamicQuickRefines:
         # Missing session returns 404
         assert restarted_client.get("/sessions/does-not-exist").status_code == 404
 
+        # Legacy zero-turn ghost rows are purged automatically and never listed
+        cache = SQLiteFlightCache(db_path=mock_settings.sqlite_cache_path)
+        cache.save_session("ghost-empty-trip", SearchState(), title="New Trip", turn=None)
+        listed = restarted_client.get("/sessions").json()
+        assert all(s["session_id"] != "ghost-empty-trip" for s in listed)
+        SQLiteFlightCache(db_path=mock_settings.sqlite_cache_path)  # re-init purges ghost rows
+        assert restarted_client.get("/sessions/ghost-empty-trip").status_code == 404
+
     def test_dynamic_quick_refines_adapt_to_prompt_and_actual_flights(self) -> None:
         # 1. Missing origin clarification -> suggests origin airport chips
         clar_chips = build_quick_refines(
@@ -1212,6 +1220,10 @@ class TestTripHistoryAndDynamicQuickRefines:
         html = api_client.get("/").text
         assert 'id="trips-sidebar"' in html
         assert 'id="currency-select"' in html
+        assert "syncCurrencySelect" in html
+        assert 'id="new-search-btn"' not in html
+        assert "+ New Trip" not in html
+        assert "+ New" not in html
         assert 'id="gf-filter-bar"' not in html
         assert "inline-filter-bar" in html
         assert "price-range-slider" in html

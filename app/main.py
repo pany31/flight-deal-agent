@@ -104,8 +104,8 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
         prev_state = cache.get_session(session_id)
         if payload.currency and payload.currency.strip():
             requested_cur = payload.currency.strip().upper()
-            # Apply UI default currency on a brand-new session (or when explicitly switched)
-            if not prev_state.origin and not prev_state.destinations:
+            # Apply active UI currency before parse_intent (prompt currency still takes priority)
+            if requested_cur != prev_state.currency:
                 prev_state = prev_state.model_copy(update={"currency": requested_cur})
         client_ip = extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers)
         vip_active = is_vip_request(cfg, query_vip=vip, header_vip=x_vip_token)

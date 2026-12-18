@@ -87,6 +87,10 @@ class SQLiteFlightCache:
                 conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN turns_json TEXT NOT NULL DEFAULT '[]'"
                 )
+            # Clean up legacy pre-history sessions that have no saved conversation turns
+            conn.execute(
+                "DELETE FROM chat_sessions WHERE turns_json = '[]' OR TRIM(turns_json) = ''"
+            )
             # Preserve previously cached USD rows from flight_cache_v2
             v2_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='flight_cache_v2'"
@@ -380,6 +384,8 @@ class SQLiteFlightCache:
                 msg_count = len(turns) if isinstance(turns, list) else 0
             except Exception:
                 msg_count = 0
+            if msg_count == 0:
+                continue
             summaries.append(
                 TripSessionSummary(
                     session_id=sid,
