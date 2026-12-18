@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.schemas import SearchState
+from app.schemas import ChatTurnRecord, SearchState, TripSessionDetail, TripSessionSummary
 
 
 class SQLiteFlightCache:
@@ -63,10 +63,29 @@ class SQLiteFlightCache:
                 CREATE TABLE IF NOT EXISTS chat_sessions (
                     session_id TEXT PRIMARY KEY,
                     state_json TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT 'New Trip',
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    turns_json TEXT NOT NULL DEFAULT '[]',
                     updated_at REAL NOT NULL
                 )
                 """
             )
+            # Safe forward migration for existing SQLite databases created before trip history
+            existing_cols = {
+                row[1] for row in conn.execute("PRAGMA table_info(chat_sessions)").fetchall()
+            }
+            if "title" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN title TEXT NOT NULL DEFAULT 'New Trip'"
+                )
+            if "subtitle" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''"
+                )
+            if "turns_json" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN turns_json TEXT NOT NULL DEFAULT '[]'"
+                )
             # Preserve any previously cached one-way economy rows from legacy flight_cache
             legacy_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='flight_cache'"
@@ -283,17 +302,122 @@ class SQLiteFlightCache:
         except Exception:
             return SearchState()
 
-    def save_session(self, session_id: str, state: SearchState) -> None:
-        """Persist SearchState for session_id."""
+    def save_session(
+        self,
+        session_id: str,
+        state: SearchState,
+        *,
+        title: str = "New Trip",
+        subtitle: str = "",
+        turn: ChatTurnRecord | None = None,
+    ) -> None:
+        """Persist SearchState, trip-themed title, and optional new conversation turn."""
+        now_ts = time.time()
         with self._connect() as conn:
+            row = conn.execute(
+                "SELECT turns_json FROM chat_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            existing_turns: list[dict[str, Any]] = []
+            if row and row[0]:
+                try:
+                    parsed = json.loads(row[0])
+                    if isinstance(parsed, list):
+                        existing_turns = parsed
+                except Exception:
+                    existing_turns = []
+
+            if turn is not None:
+                existing_turns.append(turn.model_dump())
+
             conn.execute(
                 """
-                INSERT OR REPLACE INTO chat_sessions (session_id, state_json, updated_at)
-                VALUES (?, ?, ?)
+                INSERT OR REPLACE INTO chat_sessions
+                    (session_id, state_json, title, subtitle, turns_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (session_id, state.model_dump_json(), time.time()),
+                (
+                    session_id,
+                    state.model_dump_json(),
+                    title,
+                    subtitle,
+                    json.dumps(existing_turns),
+                    now_ts,
+                ),
             )
             conn.commit()
+
+    def list_sessions(self, *, limit: int = 30) -> list[TripSessionSummary]:
+        """Return saved trip sessions ordered most-recent first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT session_id, state_json, title, subtitle, turns_json, updated_at
+                FROM chat_sessions
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+
+        summaries: list[TripSessionSummary] = []
+        for sid, state_json, title, subtitle, turns_json, updated_at in rows:
+            try:
+                state = SearchState.model_validate_json(state_json)
+            except Exception:
+                state = SearchState()
+            try:
+                turns = json.loads(turns_json) if turns_json else []
+                msg_count = len(turns) if isinstance(turns, list) else 0
+            except Exception:
+                msg_count = 0
+            summaries.append(
+                TripSessionSummary(
+                    session_id=sid,
+                    title=title or "New Trip",
+                    subtitle=subtitle or "",
+                    origin=state.origin,
+                    destinations=list(state.destinations),
+                    updated_at=float(updated_at),
+                    message_count=msg_count,
+                )
+            )
+        return summaries
+
+    def get_session_detail(self, session_id: str) -> TripSessionDetail | None:
+        """Load full saved trip history for session_id, or None if not found."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT state_json, title, subtitle, turns_json, updated_at
+                FROM chat_sessions
+                WHERE session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        state_json, title, subtitle, turns_json, updated_at = row
+        try:
+            state = SearchState.model_validate_json(state_json)
+        except Exception:
+            state = SearchState()
+        turns: list[ChatTurnRecord] = []
+        if turns_json:
+            try:
+                raw_list = json.loads(turns_json)
+                if isinstance(raw_list, list):
+                    turns = [ChatTurnRecord.model_validate(item) for item in raw_list]
+            except Exception:
+                turns = []
+        return TripSessionDetail(
+            session_id=session_id,
+            title=title or "New Trip",
+            subtitle=subtitle or "",
+            search_state=state,
+            turns=turns,
+            updated_at=float(updated_at),
+        )
 
     def delete_session(self, session_id: str) -> bool:
         """Delete a persisted session. Returns True if a row existed."""

@@ -64,8 +64,20 @@
 <body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
 
   <!-- Minimalist Top Bar -->
-  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-2">
-    <div class="flex items-center gap-2.5 min-w-0">
+  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-3 lg:px-5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <button
+        id="trips-toggle-btn"
+        type="button"
+        title="Toggle Trips History"
+        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition shrink-0"
+      >
+        <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+        </svg>
+        <span class="hidden sm:inline">Trips</span>
+        <span id="trips-count-pill" class="px-1.5 py-0.2 rounded-full bg-white text-slate-600 text-[10px] font-semibold tabular-nums border border-slate-200">0</span>
+      </button>
       <div class="w-8 h-8 shrink-0 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
@@ -94,7 +106,7 @@
         type="button"
         class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition"
       >
-        New Search
+        + New Trip
       </button>
       <button
         id="trace-toggle-btn"
@@ -128,8 +140,91 @@
   <!-- Main Workspace -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
 
-    <!-- Chat Column (Left / Center) -->
+    <!-- Collapsible Left "Trips" History Sidebar -->
+    <aside
+      id="trips-sidebar"
+      class="w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
+    >
+      <div class="p-3 border-b border-slate-200 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Saved Trips</h2>
+          <button
+            id="sidebar-new-trip-btn"
+            type="button"
+            class="px-2 py-1 rounded-md text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition"
+          >
+            + New
+          </button>
+        </div>
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            id="trips-search-input"
+            type="text"
+            placeholder="Filter trips..."
+            class="w-full h-8 pl-8 pr-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-400 transition"
+          />
+        </div>
+      </div>
+
+      <div id="trips-list" class="flex-1 overflow-y-auto p-2 space-y-1 text-xs">
+        <div class="px-3 py-6 text-center text-slate-400">
+          Your trip searches will appear here so you can revisit them anytime.
+        </div>
+      </div>
+    </aside>
+
+    <!-- Chat Column (Center) -->
     <main class="flex-1 flex flex-col min-w-0">
+
+      <!-- Google Flights-Style Top Filter & Sort Bar -->
+      <div id="gf-filter-bar" class="hidden shrink-0 bg-white border-b border-slate-200 px-4 lg:px-8 py-2.5 shadow-2xs z-10">
+        <div class="max-w-3xl mx-auto flex flex-wrap items-center gap-2 text-xs">
+          <div class="inline-flex items-center gap-1.5 text-slate-500 font-medium mr-1">
+            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+            </svg>
+            <span class="hidden sm:inline">Filter &amp; Sort</span>
+          </div>
+
+          <select id="gf-sort" aria-label="Sort flights" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
+            <option value="price">Sort: Best Price</option>
+            <option value="duration">Sort: Fastest</option>
+            <option value="stops">Sort: Fewest Stops</option>
+            <option value="departure">Sort: Earliest Departure</option>
+          </select>
+
+          <select id="gf-stops" aria-label="Filter by stops" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
+            <option value="any">Stops: Any</option>
+            <option value="0">Nonstop only</option>
+            <option value="1">1 stop or fewer</option>
+          </select>
+
+          <select id="gf-airline" aria-label="Filter by airline" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
+            <option value="all">Airlines: All</option>
+          </select>
+
+          <select id="gf-price" aria-label="Filter by max price" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
+            <option value="any">Price: Any</option>
+          </select>
+
+          <select id="gf-time" aria-label="Filter by departure time" class="h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-slate-700 font-medium hover:border-slate-300 focus:outline-none focus:border-blue-500 cursor-pointer">
+            <option value="any">Time: Any</option>
+            <option value="morning">Morning (5a–12p)</option>
+            <option value="afternoon">Afternoon (12p–6p)</option>
+            <option value="evening">Evening (6p–12a)</option>
+          </select>
+
+          <button id="gf-reset-btn" type="button" class="hidden px-2.5 py-1 rounded-full text-blue-600 hover:bg-blue-50 font-semibold transition">
+            Reset
+          </button>
+
+          <span id="gf-count-badge" class="ml-auto text-[11px] font-medium text-slate-500 tabular-nums"></span>
+        </div>
+      </div>
+
       <div id="chat-scroll" class="flex-1 overflow-y-auto px-4 lg:px-8 py-6">
         <div id="chat-container" class="max-w-3xl mx-auto space-y-5">
 
@@ -178,22 +273,11 @@
         </div>
       </div>
 
-      <!-- Refinement Suggestions Bar -->
+      <!-- Dynamic Context-Aware Quick Refine Bar (updates after every prompt) -->
       <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 lg:px-8 py-2">
         <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto">
           <span class="text-[11px] font-medium text-slate-400 shrink-0">Quick refine:</span>
-          <button type="button" data-prompt="Skip France, try Portugal instead" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
-            Skip France, try Portugal instead
-          </button>
-          <button type="button" data-prompt="No layovers over 4 hours" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
-            No layovers over 4 hours
-          </button>
-          <button type="button" data-prompt="Nonstop only" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
-            Nonstop only
-          </button>
-          <button type="button" data-prompt="Show one-way fares instead" class="refine-chip shrink-0 px-2.5 py-1 rounded-full text-xs text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition">
-            One-way fares
-          </button>
+          <div id="refinement-chips" class="flex items-center gap-2"></div>
         </div>
       </div>
 
@@ -294,13 +378,17 @@
     let sessionId = null;
     let lastSearchState = {};
     let isLoading = false;
-    let traceOpen = window.innerWidth >= 1024;
+    let traceOpen = window.innerWidth >= 1280;
+    let tripsOpen = window.innerWidth >= 1024;
+    let savedTripsCache = [];
+    let latestFlightContext = null; // { cardsSlot, data, allFlights, topDefault }
     const flightRegistry = new Map();
 
     const chatContainer = document.getElementById('chat-container');
     const chatScroll = document.getElementById('chat-scroll');
     const emptyState = document.getElementById('empty-state');
     const refinementBar = document.getElementById('refinement-bar');
+    const refinementChips = document.getElementById('refinement-chips');
     const chatForm = document.getElementById('chat-form');
     const chatInput = document.getElementById('chat-input');
     const sendBtn = document.getElementById('send-btn');
@@ -309,6 +397,12 @@
     const traceToggleBtn = document.getElementById('trace-toggle-btn');
     const traceCloseBtn = document.getElementById('trace-close-btn');
     const traceCountPill = document.getElementById('trace-count-pill');
+    const tripsSidebar = document.getElementById('trips-sidebar');
+    const tripsToggleBtn = document.getElementById('trips-toggle-btn');
+    const tripsCountPill = document.getElementById('trips-count-pill');
+    const tripsList = document.getElementById('trips-list');
+    const tripsSearchInput = document.getElementById('trips-search-input');
+    const sidebarNewTripBtn = document.getElementById('sidebar-new-trip-btn');
     const newSearchBtn = document.getElementById('new-search-btn');
     const modeBadge = document.getElementById('mode-badge');
     const llmBadge = document.getElementById('llm-badge');
@@ -316,6 +410,16 @@
     const fallbackBanner = document.getElementById('fallback-banner');
     const fallbackBannerText = document.getElementById('fallback-banner-text');
     const fallbackBannerClose = document.getElementById('fallback-banner-close');
+
+    // Google Flights Top Filter & Sort Bar controls
+    const gfFilterBar = document.getElementById('gf-filter-bar');
+    const gfSort = document.getElementById('gf-sort');
+    const gfStops = document.getElementById('gf-stops');
+    const gfAirline = document.getElementById('gf-airline');
+    const gfPrice = document.getElementById('gf-price');
+    const gfTime = document.getElementById('gf-time');
+    const gfResetBtn = document.getElementById('gf-reset-btn');
+    const gfCountBadge = document.getElementById('gf-count-badge');
 
     const itineraryBackdrop = document.getElementById('itinerary-backdrop');
     const itineraryTitle = document.getElementById('itinerary-title');
@@ -351,6 +455,17 @@
       else traceDrawer.classList.add('hidden');
     }
     syncTraceDrawer();
+
+    function syncTripsSidebar() {
+      if (tripsOpen) tripsSidebar.classList.remove('hidden');
+      else tripsSidebar.classList.add('hidden');
+    }
+    syncTripsSidebar();
+
+    tripsToggleBtn.addEventListener('click', () => {
+      tripsOpen = !tripsOpen;
+      syncTripsSidebar();
+    });
 
     traceToggleBtn.addEventListener('click', () => {
       traceOpen = !traceOpen;
@@ -949,7 +1064,190 @@
       }, 18);
     }
 
-    function appendAgentTurn(data) {
+    function renderQuickRefines(chips) {
+      const list = Array.isArray(chips) ? chips.filter(Boolean) : [];
+      if (!list.length) {
+        refinementBar.classList.add('hidden');
+        refinementChips.innerHTML = '';
+        return;
+      }
+      refinementChips.innerHTML = list.map((chip) => `
+        <button
+          type="button"
+          data-prompt="${escapeHtml(chip)}"
+          class="refine-chip shrink-0 px-3 py-1 rounded-full text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
+        >
+          ${escapeHtml(chip)}
+        </button>
+      `).join('');
+      refinementBar.classList.remove('hidden');
+    }
+
+    refinementChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('.refine-chip');
+      if (!btn) return;
+      sendMessage(btn.dataset.prompt || '');
+    });
+
+    function flightDepartureMinutes(flight) {
+      const firstLeg = Array.isArray(flight.legs) && flight.legs[0] ? flight.legs[0] : null;
+      const ts = firstLeg ? parseTimestamp(firstLeg.departure_time) : null;
+      return ts ? ts.hour * 60 + ts.minute : 24 * 60;
+    }
+
+    function renderFlightCardsIntoSlot(cardsSlot, data, topFlights, moreFlights, { animate = true } = {}) {
+      if (topFlights.length === 0) {
+        cardsSlot.innerHTML = `
+          <div class="rounded-xl bg-white border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
+            No flights match the active top-bar filters. Try resetting a filter above.
+          </div>
+        `;
+        return;
+      }
+
+      let moreHtml = '';
+      if (moreFlights.length > 0) {
+        const totalCount = topFlights.length + moreFlights.length;
+        const moreId = `more-flights-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const showLabel = `Show ${moreFlights.length} more flight${moreFlights.length === 1 ? '' : 's'} (${totalCount} total)`;
+        const hideLabel = `Hide ${moreFlights.length} extra flight${moreFlights.length === 1 ? '' : 's'}`;
+        moreHtml = `
+          <div id="${moreId}" class="hidden max-h-[34rem] overflow-y-auto pr-1 space-y-2.5 pt-1">
+            ${moreFlights.map(renderFlightCard).join('')}
+          </div>
+          <button
+            type="button"
+            data-target="${moreId}"
+            data-show-label="${escapeHtml(showLabel)}"
+            data-hide-label="${escapeHtml(hideLabel)}"
+            class="toggle-more-flights-btn w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-xs font-semibold text-slate-700 hover:text-blue-700 transition flex items-center justify-center gap-1.5"
+          >
+            <span class="toggle-label">${escapeHtml(showLabel)}</span>
+            <svg class="toggle-chevron w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+        `;
+      }
+
+      const cardsMarkup = topFlights.map((flight, i) => (
+        animate
+          ? `<div class="card-reveal" style="animation-delay: ${Math.min(i * 45, 240)}ms">${renderFlightCard(flight)}</div>`
+          : renderFlightCard(flight)
+      )).join('');
+
+      const snapshotData = { ...data, flights: topFlights, more_flights: moreFlights };
+      cardsSlot.innerHTML = `
+        ${renderTripSnapshot(snapshotData)}
+        <div class="space-y-2.5">
+          ${cardsMarkup}
+          ${moreHtml}
+        </div>
+      `;
+    }
+
+    function populateFilterBar(allFlights, searchState) {
+      if (!allFlights.length) {
+        gfFilterBar.classList.add('hidden');
+        return;
+      }
+
+      // Reset controls to reflect fresh search pool
+      gfSort.value = (searchState && searchState.sort_by && ['price', 'duration', 'stops'].includes(searchState.sort_by))
+        ? searchState.sort_by
+        : 'price';
+      gfStops.value = 'any';
+      gfTime.value = 'any';
+
+      // Populate airlines dynamically from actual results
+      const airlines = [...new Set(allFlights.map(f => f.airline).filter(Boolean))].sort();
+      gfAirline.innerHTML = `<option value="all">Airlines: All (${airlines.length})</option>`
+        + airlines.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+      gfAirline.value = 'all';
+
+      // Populate smart price brackets based on min..max prices in this search
+      const prices = allFlights.map(f => f.price_usd);
+      const minP = Math.min(...prices);
+      const maxP = Math.max(...prices);
+      const step = minP < 600 ? 100 : 200;
+      const startCap = Math.ceil((minP + 1) / step) * step;
+      const caps = [];
+      for (let cap = startCap; cap < maxP; cap += step) {
+        caps.push(cap);
+        if (caps.length >= 4) break;
+      }
+      gfPrice.innerHTML = `<option value="any">Price: Any</option>`
+        + caps.map(c => `<option value="${c}">Under $${c}</option>`).join('');
+      gfPrice.value = 'any';
+
+      gfResetBtn.classList.add('hidden');
+      gfCountBadge.textContent = `${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}`;
+      gfFilterBar.classList.remove('hidden');
+    }
+
+    function applyGoogleFlightsFilters() {
+      if (!latestFlightContext) return;
+      const { cardsSlot, data, allFlights, topDefault, moreDefault } = latestFlightContext;
+
+      const sortVal = gfSort.value;
+      const stopsVal = gfStops.value;
+      const airlineVal = gfAirline.value;
+      const priceVal = gfPrice.value;
+      const timeVal = gfTime.value;
+
+      const defaultSort = (data.search_state && data.search_state.sort_by) || 'price';
+      const isDefault = (
+        sortVal === defaultSort &&
+        stopsVal === 'any' &&
+        airlineVal === 'all' &&
+        priceVal === 'any' &&
+        timeVal === 'any'
+      );
+
+      gfResetBtn.classList.toggle('hidden', isDefault);
+
+      if (isDefault) {
+        gfCountBadge.textContent = `${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}`;
+        renderFlightCardsIntoSlot(cardsSlot, data, topDefault, moreDefault, { animate: false });
+        return;
+      }
+
+      let filtered = allFlights.filter((f) => {
+        if (stopsVal === '0' && f.stops > 0) return false;
+        if (stopsVal === '1' && f.stops > 1) return false;
+        if (airlineVal !== 'all' && f.airline !== airlineVal) return false;
+        if (priceVal !== 'any' && f.price_usd > Number(priceVal)) return false;
+        if (timeVal !== 'any') {
+          const mins = flightDepartureMinutes(f);
+          const hr = Math.floor(mins / 60);
+          if (timeVal === 'morning' && !(hr >= 5 && hr < 12)) return false;
+          if (timeVal === 'afternoon' && !(hr >= 12 && hr < 18)) return false;
+          if (timeVal === 'evening' && !(hr >= 18 && hr <= 23)) return false;
+        }
+        return true;
+      });
+
+      filtered = [...filtered].sort((a, b) => {
+        if (sortVal === 'duration') return (a.total_duration_minutes - b.total_duration_minutes) || (a.price_usd - b.price_usd);
+        if (sortVal === 'stops') return (a.stops - b.stops) || (a.price_usd - b.price_usd);
+        if (sortVal === 'departure') return (flightDepartureMinutes(a) - flightDepartureMinutes(b)) || (a.price_usd - b.price_usd);
+        return (a.price_usd - b.price_usd) || (a.total_duration_minutes - b.total_duration_minutes);
+      });
+
+      gfCountBadge.textContent = `${filtered.length} of ${allFlights.length} matching`;
+      renderFlightCardsIntoSlot(cardsSlot, data, filtered.slice(0, 6), filtered.slice(6), { animate: false });
+    }
+
+    [gfSort, gfStops, gfAirline, gfPrice, gfTime].forEach((el) => {
+      el.addEventListener('change', applyGoogleFlightsFilters);
+    });
+    gfResetBtn.addEventListener('click', () => {
+      if (!latestFlightContext) return;
+      populateFilterBar(latestFlightContext.allFlights, latestFlightContext.data.search_state);
+      applyGoogleFlightsFilters();
+    });
+
+    function appendAgentTurn(data, { animate = true, bindFilters = true } = {}) {
       const wrapper = document.createElement('div');
       wrapper.className = 'space-y-3';
       const trace = data.debug_trace || {};
@@ -985,52 +1283,34 @@
 
       const topFlights = Array.isArray(data.flights) ? data.flights : [];
       const moreFlights = Array.isArray(data.more_flights) ? data.more_flights : [];
+      const allFlights = [...topFlights, ...moreFlights];
 
       const revealCards = () => {
-        if (topFlights.length === 0) return;
-
-        let moreHtml = '';
-        if (moreFlights.length > 0) {
-          const totalCount = topFlights.length + moreFlights.length;
-          const moreId = `more-flights-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          const showLabel = `Show ${moreFlights.length} more flight${moreFlights.length === 1 ? '' : 's'} (${totalCount} total)`;
-          const hideLabel = `Hide ${moreFlights.length} extra flight${moreFlights.length === 1 ? '' : 's'}`;
-          moreHtml = `
-            <div id="${moreId}" class="hidden max-h-[34rem] overflow-y-auto pr-1 space-y-2.5 pt-1">
-              ${moreFlights.map(renderFlightCard).join('')}
-            </div>
-            <button
-              type="button"
-              data-target="${moreId}"
-              data-show-label="${escapeHtml(showLabel)}"
-              data-hide-label="${escapeHtml(hideLabel)}"
-              class="toggle-more-flights-btn w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-xs font-semibold text-slate-700 hover:text-blue-700 transition flex items-center justify-center gap-1.5"
-            >
-              <span class="toggle-label">${escapeHtml(showLabel)}</span>
-              <svg class="toggle-chevron w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-          `;
+        if (allFlights.length > 0) {
+          renderFlightCardsIntoSlot(cardsSlot, data, topFlights, moreFlights, { animate });
+          if (bindFilters) {
+            latestFlightContext = {
+              cardsSlot,
+              data,
+              allFlights,
+              topDefault: topFlights,
+              moreDefault: moreFlights,
+            };
+            populateFilterBar(allFlights, data.search_state);
+          }
+          chatScroll.scrollTop = chatScroll.scrollHeight;
+        } else if (bindFilters) {
+          latestFlightContext = null;
+          gfFilterBar.classList.add('hidden');
         }
-
-        const staggeredCards = topFlights.map((flight, i) => `
-          <div class="card-reveal" style="animation-delay: ${Math.min(i * 45, 240)}ms">
-            ${renderFlightCard(flight)}
-          </div>
-        `).join('');
-
-        cardsSlot.innerHTML = `
-          ${renderTripSnapshot(data)}
-          <div class="space-y-2.5">
-            ${staggeredCards}
-            ${moreHtml}
-          </div>
-        `;
-        chatScroll.scrollTop = chatScroll.scrollHeight;
       };
 
-      typeOutMarkdown(proseEl, data.answer || '', revealCards);
+      if (animate) {
+        typeOutMarkdown(proseEl, data.answer || '', revealCards);
+      } else {
+        proseEl.innerHTML = renderMarkdownLite(data.answer || '');
+        revealCards();
+      }
     }
 
     function renderTrace(searchState, trace, flightsCount, moreCount = 0) {
@@ -1202,6 +1482,164 @@
       `;
     }
 
+    function startFreshTrip() {
+      sessionId = null;
+      lastSearchState = {};
+      latestFlightContext = null;
+      flightRegistry.clear();
+      fallbackBanner.classList.add('hidden');
+      gfFilterBar.classList.add('hidden');
+      closeItineraryDrawer();
+      chatContainer.innerHTML = '';
+      chatContainer.appendChild(emptyState);
+      emptyState.classList.remove('hidden');
+      renderQuickRefines([]);
+      traceCountPill.textContent = '0';
+      traceContent.innerHTML = `
+        <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
+          Send a message to inspect <code class="font-mono text-slate-500">SearchState</code>, defaults assumed, and SerpApi / cache calls.
+        </div>
+      `;
+      renderTripHistory();
+      chatInput.focus();
+    }
+
+    function renderTripHistory() {
+      const query = (tripsSearchInput.value || '').trim().toLowerCase();
+      const visible = savedTripsCache.filter((item) => {
+        if (!query) return true;
+        return (
+          (item.title || '').toLowerCase().includes(query) ||
+          (item.subtitle || '').toLowerCase().includes(query)
+        );
+      });
+
+      tripsCountPill.textContent = String(savedTripsCache.length);
+
+      if (!visible.length) {
+        tripsList.innerHTML = `
+          <div class="px-3 py-6 text-center text-slate-400">
+            ${savedTripsCache.length ? 'No matching trips.' : 'Your trip searches will appear here so you can revisit them anytime.'}
+          </div>
+        `;
+        return;
+      }
+
+      tripsList.innerHTML = visible.map((item) => {
+        const active = item.session_id === sessionId;
+        const rowClass = active
+          ? 'bg-blue-50 border-blue-200 text-blue-950'
+          : 'bg-white border-transparent hover:bg-slate-50 hover:border-slate-200 text-slate-800';
+        return `
+          <div
+            data-session-id="${escapeHtml(item.session_id)}"
+            class="trip-history-item group flex items-start justify-between gap-1.5 px-2.5 py-2 rounded-xl border cursor-pointer transition ${rowClass}"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="font-semibold text-xs truncate">${escapeHtml(item.title)}</div>
+              ${item.subtitle ? `<div class="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">${escapeHtml(item.subtitle)}</div>` : ''}
+            </div>
+            <button
+              type="button"
+              data-delete-session="${escapeHtml(item.session_id)}"
+              title="Delete trip"
+              class="delete-trip-btn opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadTripHistory() {
+      try {
+        const res = await fetch(apiUrl('/sessions'), { headers: apiHeaders() });
+        if (!res.ok) return;
+        const items = await res.json();
+        savedTripsCache = Array.isArray(items) ? items : [];
+        renderTripHistory();
+      } catch (_) {}
+    }
+
+    async function openSavedTrip(targetSessionId) {
+      if (!targetSessionId || isLoading) return;
+      try {
+        const res = await fetch(apiUrl(`/sessions/${encodeURIComponent(targetSessionId)}`), {
+          headers: apiHeaders(),
+        });
+        if (!res.ok) return;
+        const detail = await res.json();
+
+        sessionId = detail.session_id;
+        lastSearchState = detail.search_state || {};
+        latestFlightContext = null;
+        flightRegistry.clear();
+        fallbackBanner.classList.add('hidden');
+        closeItineraryDrawer();
+        chatContainer.innerHTML = '';
+
+        const turns = Array.isArray(detail.turns) ? detail.turns : [];
+        if (!turns.length) {
+          chatContainer.appendChild(emptyState);
+          emptyState.classList.remove('hidden');
+          gfFilterBar.classList.add('hidden');
+          renderQuickRefines([]);
+        } else {
+          emptyState.classList.add('hidden');
+          turns.forEach((turn, idx) => {
+            const isLast = idx === turns.length - 1;
+            appendUserBubble(turn.user_message);
+            appendAgentTurn(turn, { animate: false, bindFilters: isLast });
+          });
+          const lastTurn = turns[turns.length - 1];
+          if (lastTurn.fallback_notice) showFallbackBanner(lastTurn.fallback_notice);
+          renderTrace(
+            lastTurn.search_state || lastSearchState,
+            lastTurn.debug_trace || {},
+            (lastTurn.flights || []).length,
+            (lastTurn.more_flights || []).length,
+          );
+          renderQuickRefines(lastTurn.quick_refines || []);
+        }
+
+        renderTripHistory();
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+      } catch (_) {}
+    }
+
+    async function deleteSavedTrip(targetSessionId) {
+      try {
+        await fetch(apiUrl(`/sessions/${encodeURIComponent(targetSessionId)}`), {
+          method: 'DELETE',
+          headers: apiHeaders(),
+        });
+      } catch (_) {}
+      savedTripsCache = savedTripsCache.filter(t => t.session_id !== targetSessionId);
+      if (sessionId === targetSessionId) {
+        startFreshTrip();
+      } else {
+        renderTripHistory();
+      }
+    }
+
+    tripsList.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('.delete-trip-btn');
+      if (delBtn) {
+        e.stopPropagation();
+        deleteSavedTrip(delBtn.getAttribute('data-delete-session'));
+        return;
+      }
+      const row = e.target.closest('.trip-history-item');
+      if (row) {
+        openSavedTrip(row.getAttribute('data-session-id'));
+      }
+    });
+
+    tripsSearchInput.addEventListener('input', renderTripHistory);
+
     async function sendMessage(text) {
       const trimmed = text.trim();
       if (!trimmed || isLoading) return;
@@ -1231,9 +1669,10 @@
           sessionId = data.session_id;
           lastSearchState = data.search_state || {};
           if (data.fallback_notice) showFallbackBanner(data.fallback_notice);
-          appendAgentTurn(data);
+          appendAgentTurn(data, { animate: true, bindFilters: true });
           renderTrace(data.search_state, data.debug_trace, (data.flights || []).length, (data.more_flights || []).length);
-          refinementBar.classList.remove('hidden');
+          renderQuickRefines(data.quick_refines || []);
+          loadTripHistory();
         }
       } catch (err) {
         loader.remove();
@@ -1254,36 +1693,15 @@
       sendMessage(chatInput.value);
     });
 
-    document.querySelectorAll('.starter-chip, .refine-chip').forEach((btn) => {
+    document.querySelectorAll('.starter-chip').forEach((btn) => {
       btn.addEventListener('click', () => sendMessage(btn.dataset.prompt || ''));
     });
 
-    newSearchBtn.addEventListener('click', async () => {
-      if (sessionId) {
-        try {
-          await fetch(apiUrl(`/sessions/${encodeURIComponent(sessionId)}`), {
-            method: 'DELETE',
-            headers: apiHeaders(),
-          });
-        } catch (_) {}
-      }
-      sessionId = null;
-      lastSearchState = {};
-      flightRegistry.clear();
-      fallbackBanner.classList.add('hidden');
-      closeItineraryDrawer();
-      chatContainer.innerHTML = '';
-      chatContainer.appendChild(emptyState);
-      emptyState.classList.remove('hidden');
-      refinementBar.classList.add('hidden');
-      traceCountPill.textContent = '0';
-      traceContent.innerHTML = `
-        <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
-          Send a message to inspect <code class="font-mono text-slate-500">SearchState</code>, defaults assumed, and SerpApi / cache calls.
-        </div>
-      `;
-      chatInput.focus();
-    });
+    newSearchBtn.addEventListener('click', startFreshTrip);
+    sidebarNewTripBtn.addEventListener('click', startFreshTrip);
+
+    // Load saved Trips history on boot
+    loadTripHistory();
 
     // Check /health on boot: data mode + real LLM ping + VIP status
     fetch(apiUrl('/health?check_llm=true'), { headers: apiHeaders() })

@@ -26,17 +26,19 @@ A clean, minimalist **light-mode** interface inspired by **Google Flights** and 
 
 ```
 +-------------------------------------------------------------------------+
-| Header: Flight Deal Agent | [LIVE/MOCK] [LLM] [VIP] | [New] [Trace]     |
+| Header: [Trips] Flight Deal Agent | [LIVE/MOCK] [LLM] [VIP] | [+New][Tr]|
 +-------------------------------------------------------------------------+
 | (Optional subtle sky-50 info banner when fallback_notice is returned)   |
-+--------------------------------------------------+----------------------+
-| Chat Thread (Left / Center, max-w-3xl)           | Collapsible Drawer:  |
-| - Starter chips + quick refinement bar           | "Agent Trace"        |
-| - Structured Flight Cards with                   | - Language Model     |
-|   [ Plan This Trip -> ] action button            | - Active SearchState |
-|                                                  | - Funnel & Defaults  |
-| Sticky Bottom Composer                           | - Tools & Cache Log  |
-+--------------------------------------------------+----------------------+
++-------------+------------------------------------+----------------------+
+| Saved Trips | Google Flights Top Filter/Sort Bar | Collapsible Drawer:  |
+| Sidebar     | [Sort][Stops][Airlines][Price][Tm] | "Agent Trace"        |
+| - Search    +------------------------------------+ - Language Model     |
+| - Europe    | Chat Thread (Center, max-w-3xl)    | - Active SearchState |
+|   Summer 27 | - Trip Snapshot Graphic            | - Funnel & Defaults  |
+| - Las Vegas | - Flight Cards + Show More toggle  | - Tools & Cache Log  |
+|   Spring 27 | - Dynamic Quick Refine Chips       |                      |
+|             | Sticky Bottom Composer             |                      |
++-------------+------------------------------------+----------------------+
 
 Slide-Over Drawer (on "Plan This Trip ->" click):
 +--------------------------------------+

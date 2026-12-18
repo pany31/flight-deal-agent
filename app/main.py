@@ -15,13 +15,17 @@ from app.config import Settings, get_settings
 from app.graph import build_flight_agent_graph
 from app.itinerary import generate_itinerary
 from app.llm import LLMUnavailableError, ping_llm, resolve_llm_mode
+from app.ranking import build_quick_refines, generate_trip_title
 from app.schemas import (
     ChatRequest,
     ChatResponse,
+    ChatTurnRecord,
     DebugTrace,
     ItineraryRequest,
     ItineraryResponse,
     SearchState,
+    TripSessionDetail,
+    TripSessionSummary,
 )
 from app.usage import UsageTracker, extract_client_ip, is_vip_request
 
@@ -112,20 +116,53 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
         )
 
         updated_state: SearchState = result.get("search_state", prev_state)
-        cache.save_session(session_id, updated_state)
+        needs_clarification = bool(result.get("needs_clarification", False))
+        flights = result.get("ranked_flights", [])
+        more_flights = result.get("more_flights", [])
+        fallback_notice = result.get("fallback_notice")
+        trace = result.get(
+            "debug_trace",
+            DebugTrace(mode="mock" if cfg.mock_mode else "live", vip_active=vip_active),
+        )
+        trip_title, trip_subtitle = generate_trip_title(updated_state, payload.message)
+        quick_refines = build_quick_refines(
+            updated_state,
+            flights,
+            more_flights,
+            needs_clarification=needs_clarification,
+        )
+
+        turn = ChatTurnRecord(
+            user_message=payload.message,
+            answer=result.get("answer", ""),
+            needs_clarification=needs_clarification,
+            search_state=updated_state,
+            flights=flights,
+            more_flights=more_flights,
+            quick_refines=quick_refines,
+            fallback_notice=fallback_notice,
+            debug_trace=trace,
+            timestamp=time.time(),
+        )
+        cache.save_session(
+            session_id,
+            updated_state,
+            title=trip_title,
+            subtitle=trip_subtitle,
+            turn=turn,
+        )
 
         return ChatResponse(
             session_id=session_id,
-            answer=result.get("answer", ""),
-            needs_clarification=bool(result.get("needs_clarification", False)),
+            trip_title=trip_title,
+            answer=turn.answer,
+            needs_clarification=needs_clarification,
             search_state=updated_state,
-            flights=result.get("ranked_flights", []),
-            more_flights=result.get("more_flights", []),
-            fallback_notice=result.get("fallback_notice"),
-            debug_trace=result.get(
-                "debug_trace",
-                DebugTrace(mode="mock" if cfg.mock_mode else "live", vip_active=vip_active),
-            ),
+            flights=flights,
+            more_flights=more_flights,
+            quick_refines=quick_refines,
+            fallback_notice=fallback_notice,
+            debug_trace=trace,
         )
 
     @app.post("/itinerary", response_model=ItineraryResponse)
@@ -154,6 +191,21 @@ def create_app(settings: Settings | None = None, *, llm: Any | None = None) -> F
             raise HTTPException(status_code=422, detail=f"Invalid date format: {exc}") from exc
         except LLMUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.get("/sessions", response_model=list[TripSessionSummary])
+    def list_sessions(limit: int = Query(default=30, ge=1, le=100)) -> list[TripSessionSummary]:
+        cfg = _active_settings()
+        cache, _ = _stores(cfg)
+        return cache.list_sessions(limit=limit)
+
+    @app.get("/sessions/{session_id}", response_model=TripSessionDetail)
+    def get_session(session_id: str) -> TripSessionDetail:
+        cfg = _active_settings()
+        cache, _ = _stores(cfg)
+        detail = cache.get_session_detail(session_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Trip session not found")
+        return detail
 
     @app.delete("/sessions/{session_id}")
     def reset_session(session_id: str) -> dict[str, Any]:

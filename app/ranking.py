@@ -12,6 +12,7 @@ from app.fixtures import (
     CITY_TO_AIRPORT,
     COUNTRY_TO_AIRPORTS,
     REGION_TO_AIRPORTS,
+    city_name_for_airport,
 )
 from app.schemas import FlightOption, IntentPatch, SearchState
 
@@ -771,3 +772,187 @@ def rank_flights(
         max_results=max_results,
     )
     return top, filter_reasons
+
+
+def _short_date_label(iso: str) -> str:
+    try:
+        dt = date.fromisoformat(iso)
+        return f"{calendar.month_abbr[dt.month]} {dt.day}"
+    except ValueError:
+        return iso
+
+
+def generate_trip_title(
+    state: SearchState,
+    fallback_message: str = "",
+) -> tuple[str, str]:
+    """Generate a trip-themed title (e.g. 'Europe Summer 2027', 'Las Vegas Spring 2027')
+    plus a concise route/date subtitle for the Trips history sidebar.
+    """
+    # 1. Destination label
+    dest_label = ""
+    if state.destination_region:
+        dest_label = state.destination_region.strip()
+    elif state.destinations:
+        first_city = city_name_for_airport(state.destinations[0])
+        if len(state.destinations) == 1:
+            dest_label = first_city
+        else:
+            dest_label = f"{first_city} + {len(state.destinations) - 1}"
+
+    # 2. Timeframe label (prefer season name if user said Summer/Spring/Fall/Winter)
+    time_label = ""
+    year_str = ""
+    first_dt: date | None = None
+    if state.candidate_dates:
+        try:
+            first_dt = date.fromisoformat(state.candidate_dates[0])
+            year_str = str(first_dt.year)
+        except ValueError:
+            first_dt = None
+
+    raw_window = (state.date_window_text or "").lower()
+    matched_season: str | None = None
+    for season in ("spring", "summer", "fall", "autumn", "winter"):
+        if re.search(rf"\b{season}\b", raw_window):
+            matched_season = "Fall" if season == "autumn" else season.title()
+            break
+
+    if matched_season:
+        time_label = f"{matched_season} {year_str}".strip()
+    elif first_dt is not None:
+        time_label = f"{calendar.month_abbr[first_dt.month]} {first_dt.year}"
+
+    if dest_label and time_label:
+        title = f"{dest_label} {time_label}"
+    elif dest_label:
+        title = f"{dest_label} Trip"
+    elif state.origin:
+        title = f"From {city_name_for_airport(state.origin)}"
+    else:
+        cleaned = " ".join(fallback_message.strip().split())
+        title = (cleaned[:34] + "…") if len(cleaned) > 35 else (cleaned or "New Trip")
+
+    # 3. Route + dates subtitle
+    parts: list[str] = []
+    if state.origin and state.destinations:
+        dest_codes = ", ".join(state.destinations[:3])
+        parts.append(f"{state.origin} → {dest_codes}")
+    elif state.origin:
+        parts.append(f"From {state.origin}")
+    elif state.destinations:
+        parts.append(", ".join(state.destinations[:3]))
+
+    if state.candidate_dates:
+        d1 = _short_date_label(state.candidate_dates[0])
+        if state.trip_type == "round_trip" and state.return_date:
+            parts.append(f"{d1} – {_short_date_label(state.return_date)}")
+        else:
+            parts.append(d1)
+
+    return title, " · ".join(parts)
+
+
+def build_quick_refines(
+    state: SearchState,
+    top_flights: list[FlightOption],
+    more_flights: list[FlightOption],
+    *,
+    needs_clarification: bool = False,
+) -> list[str]:
+    """Generate 4 dynamic, context-aware next refinement chips based on state + actual flights."""
+    if needs_clarification:
+        if not state.origin:
+            return ["Boston (BOS)", "New York (JFK)", "San Francisco (SFO)", "Chicago (ORD)"]
+        return [
+            "Europe this summer",
+            "Portugal end of March",
+            "Las Vegas 3-day weekend",
+            "Germany for a week",
+        ]
+
+    all_flights = list(top_flights) + list(more_flights)
+    suggestions: list[str] = []
+
+    def add(chip: str) -> None:
+        if chip and chip not in suggestions:
+            suggestions.append(chip)
+
+    # Empty result recovery: suggest relaxing active filters
+    if not all_flights:
+        if state.max_stops is not None:
+            add("Allow 1-stop flights")
+        if state.max_layover_hours is not None:
+            add("Allow longer layovers")
+        if state.required_airlines or state.excluded_airlines:
+            add("Show all airlines")
+        if state.max_price_usd is not None:
+            add("Remove budget limit")
+        if state.excluded_countries or state.excluded_airports:
+            add("Include all European hubs")
+        add("Try next weekend instead")
+        return suggestions[:4]
+
+    # 1. Nonstop vs layover refinement (only if actually relevant to the current results)
+    has_nonstop = any(f.stops == 0 for f in all_flights)
+    has_stops = any(f.stops > 0 for f in all_flights)
+    max_lay = max((f.max_layover_minutes for f in all_flights), default=0)
+
+    if state.max_stops != 0 and has_nonstop and has_stops:
+        add("Nonstop only")
+    elif state.max_layover_hours is None and max_lay > 180:
+        cap_hrs = 3 if max_lay <= 300 else 4
+        add(f"No layovers over {cap_hrs} hours")
+
+    # 2. Multi-destination narrowing (e.g., Europe -> focus on cheapest city or skip one)
+    dest_cities = _dedupe(
+        [f.destination_city or city_name_for_airport(f.destination) for f in all_flights]
+    )
+    if len(dest_cities) >= 2:
+        add(f"Focus on {dest_cities[0]} only")
+        if len(dest_cities) >= 3:
+            add(f"Skip {dest_cities[-1]}")
+
+    # 3. Airline-aware refinement using ACTUAL carriers in the fetched pool
+    airlines_in_pool = _dedupe([f.airline for f in all_flights if f.airline])
+    if state.required_airlines or state.excluded_airlines:
+        add("Show all airlines")
+    elif len(airlines_in_pool) >= 2:
+        cheapest_carrier = all_flights[0].airline
+        alt_carrier = next((a for a in airlines_in_pool if a != cheapest_carrier), None)
+        if state.preferred_airlines:
+            add(f"Only {state.preferred_airlines[0]}")
+        else:
+            if alt_carrier:
+                add(f"Prefer {alt_carrier}")
+            add(f"Skip {cheapest_carrier}")
+
+    # 4. Dynamic price threshold based on actual spread
+    prices = [f.price_usd for f in all_flights]
+    min_p, max_p = min(prices), max(prices)
+    if state.max_price_usd is None and (max_p - min_p) >= 100:
+        step = 50 if min_p < 700 else 100
+        cap = int(((min_p + (max_p - min_p) * 0.45) // step + 1) * step)
+        if min_p < cap < max_p:
+            add(f"Under ${cap}")
+
+    # 5. Speed / departure time / trip-length tweaks
+    if state.sort_by != "duration" and len(all_flights) >= 2:
+        add("Fastest flights first")
+    if state.departure_time_preference is None:
+        hours = [h for f in all_flights if (h := _departure_hour(f)) is not None]
+        if any(5 <= h < 12 for h in hours) and any(h >= 12 for h in hours):
+            add("Morning departures only")
+        elif any(h >= 21 or h < 5 for h in hours):
+            add("No red-eye flights")
+
+    if state.trip_type == "round_trip":
+        cur_days = state.trip_length_days or DEFAULT_TRIP_DAYS
+        if cur_days <= 4:
+            add("Extend to a 5-day trip")
+        else:
+            add("One-way fares instead")
+    else:
+        add("Switch to round-trip")
+
+    return suggestions[:4]

@@ -206,13 +206,53 @@ class ChatResponse(BaseModel):
     """Structured response payload for POST /chat."""
 
     session_id: str
+    trip_title: str = "New Trip"
     answer: str
     needs_clarification: bool = False
     search_state: SearchState
     flights: list[FlightOption] = Field(default_factory=list)
     more_flights: list[FlightOption] = Field(default_factory=list)
+    quick_refines: list[str] = Field(default_factory=list)
     fallback_notice: str | None = None
     debug_trace: DebugTrace
+
+
+class ChatTurnRecord(BaseModel):
+    """Persisted turn saved in SQLite so users can revisit any past trip conversation."""
+
+    user_message: str
+    answer: str
+    needs_clarification: bool = False
+    search_state: SearchState
+    flights: list[FlightOption] = Field(default_factory=list)
+    more_flights: list[FlightOption] = Field(default_factory=list)
+    quick_refines: list[str] = Field(default_factory=list)
+    fallback_notice: str | None = None
+    debug_trace: DebugTrace
+    timestamp: float
+
+
+class TripSessionSummary(BaseModel):
+    """Compact summary item for the Trips history sidebar (GET /sessions)."""
+
+    session_id: str
+    title: str
+    subtitle: str = ""
+    origin: str | None = None
+    destinations: list[str] = Field(default_factory=list)
+    updated_at: float
+    message_count: int = 0
+
+
+class TripSessionDetail(BaseModel):
+    """Full persisted trip conversation returned by GET /sessions/{session_id}."""
+
+    session_id: str
+    title: str
+    subtitle: str = ""
+    search_state: SearchState
+    turns: list[ChatTurnRecord] = Field(default_factory=list)
+    updated_at: float
 
 
 # ---------------------------------------------------------------------------

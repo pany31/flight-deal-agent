@@ -20,7 +20,9 @@ from app.flights_client import FlightClient, redact_secrets
 from app.links import build_booking_links
 from app.main import create_app
 from app.ranking import (
+    build_quick_refines,
     expand_date_window,
+    generate_trip_title,
     rank_flights,
     rank_flights_with_overflow,
     sanitize_intent_patch,
@@ -1045,3 +1047,146 @@ class TestAirlinePreferencesAndDiversity:
         assert len(top_ids | more_ids) == 12
         # Remaining overflow flights are strictly sorted price-first
         assert [f.price_usd for f in more] == sorted(f.price_usd for f in more)
+
+
+class TestTripHistoryAndDynamicQuickRefines:
+    """Verify trip-themed history titles, /sessions endpoints, and dynamic quick_refines."""
+
+    def test_trip_themed_title_generation(self) -> None:
+        t1, sub1 = generate_trip_title(
+            SearchState(
+                origin="BOS",
+                destination_region="Europe",
+                destinations=["LIS", "MAD", "OPO"],
+                date_window_text="summer",
+                candidate_dates=["2027-07-16"],
+                return_date="2027-07-23",
+            )
+        )
+        assert t1 == "Europe Summer 2027"
+        assert "BOS → LIS, MAD, OPO" in sub1
+        assert "Jul 16" in sub1
+
+        t2, _ = generate_trip_title(
+            SearchState(
+                origin="BOS",
+                destinations=["LHR"],
+                date_window_text="spring 2027",
+                candidate_dates=["2027-04-16"],
+                return_date="2027-04-23",
+            )
+        )
+        assert t2 == "London Spring 2027"
+
+        t3, _ = generate_trip_title(
+            SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                candidate_dates=["2027-02-12"],
+                return_date="2027-02-15",
+            )
+        )
+        assert t3 == "Las Vegas Feb 2027"
+
+    def test_trip_history_persists_full_turns_and_lists_most_recent_first(
+        self, mock_settings: Settings
+    ) -> None:
+        client = TestClient(create_app(settings=mock_settings))
+
+        r1 = client.post(
+            "/chat",
+            json={
+                "session_id": "trip-europe",
+                "message": "Best trips from BOS to Europe this summer",
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.json()["trip_title"] == "Europe Summer 2027"
+        assert len(r1.json()["quick_refines"]) > 0
+
+        r2 = client.post(
+            "/chat",
+            json={
+                "session_id": "trip-europe",
+                "message": "no layovers over 4 hours",
+            },
+        )
+        assert r2.status_code == 200
+
+        r3 = client.post(
+            "/chat",
+            json={
+                "session_id": "trip-portugal",
+                "message": "Flights from BOS to Portugal end of March",
+            },
+        )
+        assert r3.status_code == 200
+        assert r3.json()["trip_title"] == "Portugal Mar 2027"
+
+        # List saved trips (most recent first)
+        sessions = client.get("/sessions").json()
+        assert [s["session_id"] for s in sessions] == ["trip-portugal", "trip-europe"]
+        assert sessions[0]["title"] == "Portugal Mar 2027"
+        assert sessions[1]["title"] == "Europe Summer 2027"
+        assert sessions[1]["message_count"] == 2
+
+        # Revisit past trip across a fresh app instance (SQLite persistence)
+        restarted_client = TestClient(create_app(settings=mock_settings))
+        detail = restarted_client.get("/sessions/trip-europe")
+        assert detail.status_code == 200
+        body = detail.json()
+        assert body["title"] == "Europe Summer 2027"
+        assert len(body["turns"]) == 2
+        assert body["turns"][0]["user_message"] == "Best trips from BOS to Europe this summer"
+        assert body["turns"][1]["search_state"]["max_layover_hours"] == 4.0
+        assert len(body["turns"][1]["flights"]) > 0
+
+        # Missing session returns 404
+        assert restarted_client.get("/sessions/does-not-exist").status_code == 404
+
+    def test_dynamic_quick_refines_adapt_to_prompt_and_actual_flights(self) -> None:
+        # 1. Missing origin clarification -> suggests origin airport chips
+        clar_chips = build_quick_refines(
+            SearchState(destination_region="Europe"),
+            [],
+            [],
+            needs_clarification=True,
+        )
+        assert any("BOS" in c for c in clar_chips)
+
+        # 2. BOS -> LAS flight pool -> suggests Vegas-relevant airline/nonstop/price chips
+        pool = TestAirlinePreferencesAndDiversity._bos_las_pool()
+        las_chips = build_quick_refines(
+            SearchState(origin="BOS", destinations=["LAS"], trip_length_days=3),
+            pool[:6],
+            pool[6:],
+        )
+        assert len(las_chips) == 4
+        assert "Nonstop only" in las_chips
+        assert all("France" not in c for c in las_chips)
+        assert any("Southwest" in c or "JetBlue" in c or "Delta" in c for c in las_chips)
+
+        # 3. Empty filtered results -> suggests relaxing active filters
+        relax_chips = build_quick_refines(
+            SearchState(
+                origin="BOS",
+                destinations=["LAS"],
+                max_stops=0,
+                required_airlines=["Delta"],
+                max_price_usd=250,
+            ),
+            [],
+            [],
+        )
+        assert "Allow 1-stop flights" in relax_chips
+        assert "Show all airlines" in relax_chips
+        assert "Remove budget limit" in relax_chips
+
+    def test_ui_includes_trips_sidebar_filter_bar_and_dynamic_refines(
+        self, api_client: TestClient
+    ) -> None:
+        html = api_client.get("/").text
+        assert 'id="trips-sidebar"' in html
+        assert 'id="gf-filter-bar"' in html
+        assert 'id="refinement-chips"' in html
+        assert 'data-prompt="Skip France, try Portugal instead"' not in html

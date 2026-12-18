@@ -74,6 +74,7 @@ Triggered strictly on demand when the user clicks **"Plan This Trip →"** on a 
 
 ---
 
-## 4. Persistent Multi-Turn State (`SQLite`)
+## 4. Persistent Trip History & Dynamic Refinements (`SQLite`)
 
-Chat sessions (`session_id -> SearchState`) are stored in the `chat_sessions` table of the same gitignored SQLite database (`flight_cache.db`), so active conversations survive `uvicorn --reload` and server restarts cleanly.
+- **Trip-Themed History (`chat_sessions`):** Every `/chat` turn appends a full `ChatTurnRecord` (prompt, answer, flights, overflow flights, dynamic quick refines, and trace) and updates an auto-generated trip title (e.g., `"Europe Summer 2027"`, `"Las Vegas Spring 2027"`). Exposed via `GET /sessions`, `GET /sessions/{session_id}`, and `DELETE /sessions/{session_id}` so travelers can revisit past trips cleanly even across server restarts.
+- **Dynamic Quick Refines (`build_quick_refines`):** Computes 4 contextual follow-up chips after every turn from the actual `SearchState` and fetched flight pool (nonstop/layover caps, actual airlines in results, multi-city narrowing, price caps, or filter-relaxation chips if 0 flights matched).
