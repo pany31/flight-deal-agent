@@ -1219,6 +1219,11 @@ class TestTripHistoryAndDynamicQuickRefines:
     ) -> None:
         html = api_client.get("/").text
         assert 'id="trips-sidebar"' in html
+        assert 'id="trips-close-btn"' in html
+        assert 'id="mobile-drawer-backdrop"' in html
+        assert 'id="filter-sheet-backdrop"' in html
+        assert "h-[100dvh]" in html
+        assert "filter-sheet-done-btn" in html
         assert 'id="currency-select"' in html
         assert "syncCurrencySelect" in html
         assert 'id="new-search-btn"' not in html

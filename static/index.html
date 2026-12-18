@@ -70,8 +70,8 @@
     .price-range-slider::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 16px;
-      height: 16px;
+      width: 20px;
+      height: 20px;
       border-radius: 9999px;
       background: #2563eb;
       border: 2px solid #ffffff;
@@ -79,26 +79,36 @@
       cursor: pointer;
     }
     .price-range-slider::-moz-range-thumb {
-      width: 16px;
-      height: 16px;
+      width: 20px;
+      height: 20px;
       border-radius: 9999px;
       background: #2563eb;
       border: 2px solid #ffffff;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
       cursor: pointer;
     }
+    .no-scrollbar {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .pb-safe {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 antialiased h-screen flex flex-col overflow-hidden">
+<body class="bg-slate-50 text-slate-900 antialiased h-[100dvh] flex flex-col overflow-hidden">
 
   <!-- Minimalist Top Bar -->
-  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-3 lg:px-5 flex items-center justify-between gap-2">
-    <div class="flex items-center gap-2 min-w-0">
+  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-2.5 sm:px-4 lg:px-5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
       <button
         id="trips-toggle-btn"
         type="button"
         title="Toggle Trips History"
-        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition shrink-0"
+        class="h-9 sm:h-8 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition shrink-0"
       >
         <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
@@ -111,7 +121,7 @@
         type="button"
         title="New trip"
         aria-label="New trip"
-        class="hidden p-1.5 rounded-lg text-slate-600 bg-white border border-slate-200 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50/40 transition shrink-0"
+        class="hidden h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-lg text-slate-600 bg-white border border-slate-200 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50/40 transition shrink-0"
       >
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 3.487a2.121 2.121 0 113 3L8.25 18.1 4 19.25l1.15-4.25L16.862 3.487z" />
@@ -122,26 +132,29 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
         </svg>
       </div>
-      <div class="truncate">
-        <h1 class="text-sm font-semibold tracking-tight text-slate-900 leading-tight">Flight Deal Agent</h1>
+      <div class="min-w-0 truncate">
+        <h1 class="text-sm font-semibold tracking-tight text-slate-900 leading-tight truncate">
+          <span class="sm:hidden">Flights</span>
+          <span class="hidden sm:inline">Flight Deal Agent</span>
+        </h1>
         <p class="text-[11px] text-slate-500 leading-tight hidden sm:block">Price-First Flight Discovery &amp; Instant Trip Planner</p>
       </div>
-      <span id="mode-badge" class="ml-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+      <span id="mode-badge" class="hidden sm:inline-flex ml-1 items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
         Loading...
       </span>
-      <span id="llm-badge" class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
+      <span id="llm-badge" class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
         <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-pulse"></span>
         Checking LLM...
       </span>
-      <span id="vip-badge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+      <span id="vip-badge" class="hidden items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
         VIP
       </span>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0">
-      <div class="inline-flex items-center rounded-lg bg-slate-50 border border-slate-200 px-2 py-1 hover:border-slate-300 transition" title="Default currency (auto-switches if you mention another currency in chat)">
-        <span class="text-[11px] text-slate-400 mr-1 hidden sm:inline">Currency</span>
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div class="h-9 sm:h-8 inline-flex items-center rounded-lg bg-slate-50 border border-slate-200 px-2 hover:border-slate-300 transition" title="Default currency (auto-switches if you mention another currency in chat)">
+        <span class="text-[11px] text-slate-400 mr-1 hidden md:inline">Currency</span>
         <select
           id="currency-select"
           aria-label="Default currency"
@@ -163,7 +176,8 @@
       <button
         id="trace-toggle-btn"
         type="button"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition"
+        title="Agent Trace"
+        class="h-9 sm:h-8 inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 hover:bg-slate-200/70 transition"
       >
         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -190,18 +204,36 @@
   </div>
 
   <!-- Main Workspace -->
-  <div class="flex-1 flex min-h-0 overflow-hidden">
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
 
-    <!-- Collapsible Left "Trips" History Sidebar -->
+    <!-- Mobile Backdrop for Trips Sidebar & Agent Trace Overlay -->
+    <div id="mobile-drawer-backdrop" class="hidden fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px]"></div>
+    <!-- Mobile Backdrop for Bottom-Sheet Filter Popovers -->
+    <div id="filter-sheet-backdrop" class="hidden fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-[1px] sm:hidden"></div>
+
+    <!-- Collapsible Left "Trips" History Sidebar (Overlay on <lg, Docked on lg+) -->
     <aside
       id="trips-sidebar"
-      class="w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
+      class="fixed inset-y-0 left-0 z-40 w-[82vw] max-w-[300px] shadow-2xl lg:static lg:inset-auto lg:z-auto lg:w-64 lg:shadow-none shrink-0 bg-white border-r border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
     >
       <div class="p-3 border-b border-slate-200 space-y-2.5">
+        <div class="flex items-center justify-between lg:hidden pb-0.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Trips</span>
+          <button
+            id="trips-close-btn"
+            type="button"
+            aria-label="Close trips sidebar"
+            class="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <button
           id="sidebar-new-trip-btn"
           type="button"
-          class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-xs font-semibold text-slate-800 hover:text-blue-700 shadow-2xs transition group"
+          class="w-full h-10 sm:h-9 flex items-center justify-between px-3 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-xs font-semibold text-slate-800 hover:text-blue-700 shadow-2xs transition group"
         >
           <span class="inline-flex items-center gap-2">
             <svg class="w-3.5 h-3.5 text-slate-500 group-hover:text-blue-600 transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -219,7 +251,7 @@
             id="trips-search-input"
             type="text"
             placeholder="Search saved trips..."
-            class="w-full h-8 pl-8 pr-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-400 transition"
+            class="w-full h-9 sm:h-8 pl-8 pr-2.5 rounded-lg bg-slate-50 border border-slate-200 text-base sm:text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-400 transition"
           />
         </div>
         <div class="px-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Saved Trips</div>
@@ -235,18 +267,18 @@
     <!-- Chat Column (Center) -->
     <main class="flex-1 flex flex-col min-w-0">
 
-      <div id="chat-scroll" class="flex-1 overflow-y-auto px-4 lg:px-8 py-6">
-        <div id="chat-container" class="max-w-3xl mx-auto space-y-5">
+      <div id="chat-scroll" class="flex-1 overflow-y-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6">
+        <div id="chat-container" class="max-w-3xl mx-auto space-y-4 sm:space-y-5">
 
           <!-- Empty State -->
-          <section id="empty-state" class="py-12 text-center">
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-xs font-medium mb-4">
+          <section id="empty-state" class="py-5 sm:py-12 text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-[11px] sm:text-xs font-medium mb-3 sm:mb-4">
               Price-First Flights &middot; Click Any Fare for an Instant Trip Plan
             </div>
-            <h2 class="text-2xl font-semibold tracking-tight text-slate-900 mb-2">
+            <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 mb-2">
               Find the best fare, then plan your whole trip in one click.
             </h2>
-            <p class="text-sm text-slate-600 max-w-lg mx-auto mb-8">
+            <p class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto mb-6 sm:mb-8">
               Defaults to 7-day Friday-to-Friday round-trips. Refine by country, layover, or budget—then click <strong>Plan This Trip &rarr;</strong> on any flight for a tailored itinerary and booking links.
             </p>
 
@@ -284,27 +316,27 @@
       </div>
 
       <!-- Dynamic Context-Aware Quick Refine Bar (updates after every prompt) -->
-      <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 lg:px-8 py-2">
-        <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto">
+      <div id="refinement-bar" class="hidden shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-3 sm:px-4 lg:px-8 py-2">
+        <div class="max-w-3xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
           <span class="text-[11px] font-medium text-slate-400 shrink-0">Explore next:</span>
           <div id="refinement-chips" class="flex items-center gap-2"></div>
         </div>
       </div>
 
       <!-- Sticky Bottom Composer -->
-      <div class="shrink-0 bg-white border-t border-slate-200 px-4 lg:px-8 py-3.5">
-        <form id="chat-form" class="max-w-3xl mx-auto flex items-center gap-2.5">
+      <div class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 lg:px-8 pt-2.5 sm:pt-3.5 pb-safe">
+        <form id="chat-form" class="max-w-3xl mx-auto flex items-center gap-2 sm:gap-2.5">
           <input
             id="chat-input"
             type="text"
             autocomplete="off"
-            placeholder="Ask about flights or refine (e.g., 'skip France, try Portugal instead')..."
-            class="flex-1 h-11 px-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition"
+            placeholder="Ask about flights or refine your trip..."
+            class="flex-1 min-w-0 h-11 px-3.5 sm:px-4 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition"
           />
           <button
             id="send-btn"
             type="submit"
-            class="h-11 px-5 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition inline-flex items-center gap-2"
+            class="h-11 px-4 sm:px-5 shrink-0 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition inline-flex items-center gap-1.5 sm:gap-2"
           >
             <span>Send</span>
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -315,21 +347,25 @@
       </div>
     </main>
 
-    <!-- Collapsible "Agent Trace" Drawer (Right Side) -->
+    <!-- Collapsible "Agent Trace" Drawer (Overlay on <xl, Docked on xl+) -->
     <aside
       id="trace-drawer"
-      class="w-80 xl:w-96 shrink-0 bg-white border-l border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
+      class="fixed inset-y-0 right-0 z-40 w-[90vw] max-w-[360px] shadow-2xl xl:static xl:inset-auto xl:z-auto xl:w-80 2xl:w-96 xl:shadow-none shrink-0 bg-white border-l border-slate-200 flex flex-col overflow-hidden transition-all duration-200"
     >
       <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
         <div>
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Agent Trace</h2>
+          <div class="flex items-center gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Agent Trace</h2>
+            <span id="trace-mode-badge" class="sm:hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200"></span>
+          </div>
           <p class="text-[11px] text-slate-400">Live state, assumed defaults &amp; tool calls</p>
         </div>
         <button
           id="trace-close-btn"
           type="button"
-          class="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+          class="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
           title="Collapse Agent Trace"
+          aria-label="Close Agent Trace"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -366,10 +402,10 @@
         <button
           id="itinerary-close-btn"
           type="button"
-          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+          class="w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition shrink-0"
           aria-label="Close trip planner"
         >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
@@ -464,6 +500,10 @@
     const itinerarySourceBadge = document.getElementById('itinerary-source-badge');
     const itineraryBody = document.getElementById('itinerary-body');
     const itineraryCloseBtn = document.getElementById('itinerary-close-btn');
+    const tripsCloseBtn = document.getElementById('trips-close-btn');
+    const traceModeBadge = document.getElementById('trace-mode-badge');
+    const mobileDrawerBackdrop = document.getElementById('mobile-drawer-backdrop');
+    const filterSheetBackdrop = document.getElementById('filter-sheet-backdrop');
 
     function apiUrl(path) {
       if (!vipToken) return path;
@@ -487,9 +527,17 @@
       fallbackBanner.classList.add('hidden');
     });
 
+    function syncMobileDrawerBackdrop() {
+      if (!mobileDrawerBackdrop) return;
+      const tripsOverlayActive = tripsOpen && window.innerWidth < 1024;
+      const traceOverlayActive = traceOpen && window.innerWidth < 1280;
+      mobileDrawerBackdrop.classList.toggle('hidden', !(tripsOverlayActive || traceOverlayActive));
+    }
+
     function syncTraceDrawer() {
       if (traceOpen) traceDrawer.classList.remove('hidden');
       else traceDrawer.classList.add('hidden');
+      syncMobileDrawerBackdrop();
     }
     syncTraceDrawer();
 
@@ -501,22 +549,51 @@
         tripsSidebar.classList.add('hidden');
         if (collapsedNewTripBtn) collapsedNewTripBtn.classList.remove('hidden');
       }
+      syncMobileDrawerBackdrop();
     }
     syncTripsSidebar();
 
     tripsToggleBtn.addEventListener('click', () => {
       tripsOpen = !tripsOpen;
+      if (tripsOpen && window.innerWidth < 1280) {
+        traceOpen = false;
+        syncTraceDrawer();
+      }
       syncTripsSidebar();
     });
+    if (tripsCloseBtn) {
+      tripsCloseBtn.addEventListener('click', () => {
+        tripsOpen = false;
+        syncTripsSidebar();
+      });
+    }
 
     traceToggleBtn.addEventListener('click', () => {
       traceOpen = !traceOpen;
+      if (traceOpen && window.innerWidth < 1024) {
+        tripsOpen = false;
+        syncTripsSidebar();
+      }
       syncTraceDrawer();
     });
     traceCloseBtn.addEventListener('click', () => {
       traceOpen = false;
       syncTraceDrawer();
     });
+
+    if (mobileDrawerBackdrop) {
+      mobileDrawerBackdrop.addEventListener('click', () => {
+        if (window.innerWidth < 1024 && tripsOpen) {
+          tripsOpen = false;
+          syncTripsSidebar();
+        }
+        if (window.innerWidth < 1280 && traceOpen) {
+          traceOpen = false;
+          syncTraceDrawer();
+        }
+      });
+    }
+    window.addEventListener('resize', syncMobileDrawerBackdrop);
 
     function closeItineraryDrawer() {
       itineraryBackdrop.classList.add('hidden');
@@ -526,8 +603,16 @@
       if (e.target === itineraryBackdrop) closeItineraryDrawer();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !itineraryBackdrop.classList.contains('hidden')) {
-        closeItineraryDrawer();
+      if (e.key === 'Escape') {
+        if (!itineraryBackdrop.classList.contains('hidden')) closeItineraryDrawer();
+        if (window.innerWidth < 1024 && tripsOpen) {
+          tripsOpen = false;
+          syncTripsSidebar();
+        }
+        if (window.innerWidth < 1280 && traceOpen) {
+          traceOpen = false;
+          syncTraceDrawer();
+        }
       }
     });
 
@@ -653,10 +738,10 @@
         : '';
 
       const scheduleHeadline = (depClock && arrClock)
-        ? `<div class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 tabular-nums leading-snug">
-             <span>${escapeHtml(depClock)}</span>
-             <span class="mx-1.5 text-slate-400 font-normal">&ndash;</span>
-             <span>${escapeHtml(arrClock)}</span>${plusBadge}
+        ? `<div class="text-base sm:text-xl font-bold tracking-tight text-slate-900 tabular-nums leading-snug flex flex-wrap items-baseline gap-x-1">
+             <span class="whitespace-nowrap">${escapeHtml(depClock)}</span>
+             <span class="text-slate-400 font-normal">&ndash;</span>
+             <span class="whitespace-nowrap">${escapeHtml(arrClock)}${plusBadge}</span>
            </div>`
         : '';
 
@@ -664,8 +749,8 @@
         ? `<span class="text-slate-500 font-normal ml-1.5">&middot; ${escapeHtml(flight.destination_city)}</span>`
         : '';
 
-      // Build human-readable stop summary with actual layover airport codes
-      let stopHtml = `<span class="text-emerald-700 font-semibold">Nonstop</span>`;
+      // Build human-readable stop badge with actual layover airport codes
+      let stopHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">Nonstop</span>`;
       if (flight.stops > 0) {
         const stopParts = legs.slice(0, -1).map((leg) => {
           const lay = leg.layover_after_minutes ? ` ${formatDuration(leg.layover_after_minutes)}` : '';
@@ -673,9 +758,9 @@
         });
         const stopWord = flight.stops === 1 ? '1 stop' : `${flight.stops} stops`;
         const stopDetail = stopParts.length
-          ? ` <span class="text-slate-500">(${stopParts.join(', ')})</span>`
-          : ` <span class="text-slate-500">(${formatDuration(flight.max_layover_minutes)} layover)</span>`;
-        stopHtml = `<span class="font-medium text-slate-800">${stopWord}</span>${stopDetail}`;
+          ? ` <span class="text-slate-500 font-normal">(${stopParts.join(', ')})</span>`
+          : ` <span class="text-slate-500 font-normal">(${formatDuration(flight.max_layover_minutes)} layover)</span>`;
+        stopHtml = `<span class="inline-flex flex-wrap items-center gap-x-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800">${stopWord}${stopDetail}</span>`;
       }
 
       const firstFlightNum = firstLeg && firstLeg.flight_number
@@ -687,17 +772,17 @@
         : escapeHtml(formatShortDate(flight.date));
 
       const prefBadge = flight.matches_preferred_airline
-        ? `<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">Preferred Airline</span>`
+        ? `<span class="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">Preferred Airline</span>`
         : '';
 
       const cardBorder = flight.matches_preferred_airline
         ? 'border-indigo-200 hover:border-indigo-300'
         : 'border-slate-200 hover:border-slate-300';
 
-      // Expandable leg-by-leg schedule breakdown
+      // Expandable leg-by-leg schedule breakdown (larger tap target for mobile)
       const legsDetailHtml = legs.length > 0
-        ? `<details class="mt-3 pt-2.5 border-t border-slate-100 group">
-             <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 select-none">
+        ? `<details class="mt-3 pt-2 border-t border-slate-100 group">
+             <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 py-2 -my-1 text-xs font-medium text-slate-500 hover:text-blue-600 select-none">
                <svg class="w-3.5 h-3.5 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
                </svg>
@@ -709,16 +794,15 @@
                  const lArr = formatClock12h(leg.arrival_time) || escapeHtml(leg.arrival_time);
                  const lNum = leg.flight_number ? ` · ${escapeHtml(leg.flight_number)}` : '';
                  const layoverRow = (i < legs.length - 1 && leg.layover_after_minutes > 0)
-                   ? `<div class="ml-2 pl-3 py-1 border-l-2 border-dashed border-amber-300 text-[11px] text-amber-800 bg-amber-50/60 rounded-r-md">
+                   ? `<div class="ml-2 pl-3 py-1.5 border-l-2 border-dashed border-amber-300 text-[11px] text-amber-800 bg-amber-50/60 rounded-r-md">
                         Layover in <strong>${escapeHtml(leg.arrival_airport)}</strong> &middot; ${formatDuration(leg.layover_after_minutes)}
                       </div>`
                    : '';
                  return `
-                   <div class="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                     <div>
-                       <span class="font-semibold text-slate-900">${escapeHtml(lDep)} &ndash; ${escapeHtml(lArr)}</span>
-                       <span class="mx-1.5 text-slate-400">&bull;</span>
-                       <span class="font-semibold text-slate-800">${escapeHtml(leg.departure_airport)} &rarr; ${escapeHtml(leg.arrival_airport)}</span>
+                   <div class="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-1.5">
+                     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                       <span class="font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(lDep)} &ndash; ${escapeHtml(lArr)}</span>
+                       <span class="font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(leg.departure_airport)} &rarr; ${escapeHtml(leg.arrival_airport)}</span>
                      </div>
                      <div class="text-slate-500">
                        ${escapeHtml(leg.airline)}${lNum} &middot; ${formatDuration(leg.duration_minutes)}
@@ -731,44 +815,55 @@
            </details>`
         : '';
 
+      const formattedPrice = formatPrice(flight.price_usd, flight.currency || lastSearchState.currency || 'USD');
+      const tripTypeLabel = flight.trip_type === 'round_trip' ? 'Round-trip' : 'One-way';
+      const cabinLabel = escapeHtml(flight.cabin.replace('_', ' '));
+
       return `
-        <article class="rounded-xl bg-white border ${cardBorder} p-4 sm:p-5 shadow-2xs transition">
-          <div class="flex items-start justify-between gap-4">
-            <div class="min-w-0 space-y-1.5">
+        <article class="rounded-xl bg-white border ${cardBorder} p-3.5 sm:p-5 shadow-2xs transition">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 space-y-1">
               ${scheduleHeadline}
-              <div class="text-sm flex flex-wrap items-center">
-                <span class="font-semibold tracking-tight text-slate-900">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(flight.destination)}</span>
+              <div class="text-xs sm:text-sm flex flex-wrap items-center gap-y-1">
+                <span class="font-semibold tracking-tight text-slate-900 whitespace-nowrap">${escapeHtml(flight.origin)} &rarr; ${escapeHtml(flight.destination)}</span>
                 ${cityLabel}
                 ${prefBadge}
               </div>
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm tabular-nums">
-                <span class="font-semibold text-slate-800">${formatDuration(flight.total_duration_minutes)}</span>
-                <span class="text-slate-300">&bull;</span>
-                <span>${stopHtml}</span>
-              </div>
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-slate-600">
-                <span class="font-medium text-slate-800">${escapeHtml(flight.airline)}</span>
-                <span class="text-slate-300">&bull;</span>
-                <span class="tabular-nums">${dateDisplay}${firstFlightNum}</span>
-                <span class="text-slate-300">&bull;</span>
-                <span class="text-slate-500">${flight.trip_type === 'round_trip' ? 'Round-trip' : 'One-way'}</span>
-                <span class="text-slate-300">&bull;</span>
-                <span class="text-slate-500 capitalize">${escapeHtml(flight.cabin.replace('_', ' '))}</span>
-              </div>
             </div>
 
-            <div class="text-right shrink-0 flex flex-col items-end gap-2.5">
-              <div class="text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">${formatPrice(flight.price_usd, flight.currency || lastSearchState.currency || 'USD')}</div>
+            <div class="text-right shrink-0 flex flex-col items-end gap-2">
+              <div class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">${formattedPrice}</div>
               <button
                 type="button"
                 data-plan-key="${escapeHtml(cardKey)}"
-                class="plan-trip-btn inline-flex items-center gap-1 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition"
+                class="plan-trip-btn hidden sm:inline-flex items-center gap-1 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition"
               >
                 <span>Plan This Trip</span>
                 <span aria-hidden="true">&rarr;</span>
               </button>
             </div>
           </div>
+
+          <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm tabular-nums">
+            <span class="font-semibold text-slate-800 whitespace-nowrap">${formatDuration(flight.total_duration_minutes)}</span>
+            ${stopHtml}
+          </div>
+
+          <div class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-slate-600">
+            <span class="font-medium text-slate-800">${escapeHtml(flight.airline)}</span>
+            <span class="tabular-nums text-slate-500 whitespace-nowrap">${dateDisplay}${firstFlightNum}</span>
+            <span class="text-slate-400 text-xs capitalize whitespace-nowrap">${tripTypeLabel} &middot; ${cabinLabel}</span>
+          </div>
+
+          <button
+            type="button"
+            data-plan-key="${escapeHtml(cardKey)}"
+            class="plan-trip-btn sm:hidden mt-3 w-full h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 active:bg-blue-600 active:text-white transition"
+          >
+            <span>Plan This Trip</span>
+            <span aria-hidden="true">&rarr;</span>
+          </button>
+
           ${legsDetailHtml}
         </article>
       `;
@@ -785,7 +880,7 @@
                 href="${escapeHtml(link.url)}"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
               >
                 <span>${escapeHtml(link.label)}</span>
                 <svg class="w-3 h-3 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -1107,9 +1202,11 @@
               </div>
             </div>
 
-            <div class="text-right shrink-0">
-              <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">From</div>
-              <div class="text-xl font-bold text-emerald-700 tabular-nums leading-tight">${formatPrice(lowestPrice, activeCurrency)}</div>
+            <div class="w-full sm:w-auto pt-2 sm:pt-0 border-t border-blue-200/50 sm:border-0 flex sm:block items-baseline justify-between sm:text-right shrink-0">
+              <div class="flex sm:block items-baseline gap-2">
+                <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">From</div>
+                <div class="text-xl font-bold text-emerald-700 tabular-nums leading-tight">${formatPrice(lowestPrice, activeCurrency)}</div>
+              </div>
               <div class="text-[11px] text-slate-500 tabular-nums">${totalOptions} ${totalOptions === 1 ? 'option' : 'options'}</div>
             </div>
           </div>
@@ -1157,7 +1254,7 @@
         <button
           type="button"
           data-prompt="${escapeHtml(chip)}"
-          class="refine-chip shrink-0 px-3 py-1 rounded-full text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
+          class="refine-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40 transition"
         >
           ${escapeHtml(chip)}
         </button>
@@ -1192,12 +1289,28 @@
     ];
 
     function closeAllFilterPopovers(exceptEl = null) {
+      let anyOpen = false;
       document.querySelectorAll('.filter-popover-panel').forEach((panel) => {
-        if (panel !== exceptEl) panel.classList.add('hidden');
+        if (panel !== exceptEl) {
+          panel.classList.add('hidden');
+        } else if (!panel.classList.contains('hidden')) {
+          anyOpen = true;
+        }
       });
+      if (filterSheetBackdrop) {
+        filterSheetBackdrop.classList.toggle('hidden', !anyOpen);
+      }
+    }
+
+    if (filterSheetBackdrop) {
+      filterSheetBackdrop.addEventListener('click', () => closeAllFilterPopovers());
     }
 
     document.addEventListener('click', (e) => {
+      if (e.target.closest('.filter-sheet-done-btn')) {
+        closeAllFilterPopovers();
+        return;
+      }
       if (!e.target.closest('.filter-popover-wrap')) {
         closeAllFilterPopovers();
       }
@@ -1301,24 +1414,30 @@
         times: new Set(), // empty = all
       };
 
+      const mobileSheetHandle = '<div class="sm:hidden w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3"></div>';
+      const mobileSheetDone = '<button type="button" class="filter-sheet-done-btn sm:hidden mt-3 w-full h-10 rounded-xl bg-blue-600 text-white text-xs font-semibold active:bg-blue-700 transition">Done</button>';
+      const sheetBaseLeft = 'filter-popover-panel hidden fixed inset-x-3 bottom-3 z-50 w-auto max-h-[75dvh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 pb-safe sm:absolute sm:inset-auto sm:left-0 sm:top-full sm:mt-1.5 sm:z-30 sm:max-h-72 sm:shadow-lg sm:p-3';
+      const sheetBaseRight = 'filter-popover-panel hidden fixed inset-x-3 bottom-3 z-50 w-auto max-h-[75dvh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 pb-safe sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:z-30 sm:max-h-72 sm:shadow-lg sm:p-2';
+
       const uid = `flt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       cardsSlot.innerHTML = `
         <div class="trip-snapshot-slot">${renderTripSnapshot({ ...data, flights: topDefault, more_flights: moreDefault })}</div>
-        <div class="inline-filter-bar flex flex-wrap items-center gap-2 py-0.5 text-xs" data-uid="${uid}">
+        <div class="inline-filter-bar flex flex-wrap items-center gap-1.5 sm:gap-2 py-0.5 text-xs" data-uid="${uid}">
           <!-- Stops pill -->
           <div class="filter-popover-wrap relative">
-            <button type="button" data-pill="stops" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+            <button type="button" data-pill="stops" class="filter-pill h-9 sm:h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
               <span class="pill-label">Stops</span>
               <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
             </button>
-            <div data-panel="stops" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-56 rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+            <div data-panel="stops" class="${sheetBaseLeft} sm:w-56 space-y-1">
+              ${mobileSheetHandle}
               <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-2 pb-1">Stops</div>
               ${[
                 ['any', 'Any number of stops', allFlights.length],
                 ['0', 'Nonstop only', nonstopCount],
                 ['1', '1 stop or fewer', oneOrLessCount],
               ].map(([val, label, cnt]) => `
-                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                <label class="flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
                   <span class="inline-flex items-center gap-2 text-slate-700">
                     <input type="radio" name="${uid}-stops" value="${val}" ${val === 'any' ? 'checked' : ''} class="accent-blue-600" />
                     <span>${label}</span>
@@ -1326,22 +1445,24 @@
                   <span class="text-[11px] text-slate-400 tabular-nums">${cnt}</span>
                 </label>
               `).join('')}
+              ${mobileSheetDone}
             </div>
           </div>
 
           <!-- Airlines pill (strictly from actual available airlines) -->
           <div class="filter-popover-wrap relative">
-            <button type="button" data-pill="airlines" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+            <button type="button" data-pill="airlines" class="filter-pill h-9 sm:h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
               <span class="pill-label">Airlines</span>
               <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
             </button>
-            <div data-panel="airlines" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 max-h-72 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+            <div data-panel="airlines" class="${sheetBaseLeft} sm:w-64 space-y-1">
+              ${mobileSheetHandle}
               <div class="flex items-center justify-between px-2 pb-1">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Available Airlines (${airlinesList.length})</span>
-                <button type="button" class="clear-airlines-btn text-[11px] font-semibold text-blue-600 hover:underline">All</button>
+                <button type="button" class="clear-airlines-btn text-[11px] font-semibold text-blue-600 hover:underline px-1.5 py-0.5">All</button>
               </div>
               ${airlinesList.map((a) => `
-                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                <label class="flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
                   <span class="inline-flex items-center gap-2 text-slate-700 min-w-0">
                     <input type="checkbox" value="${escapeHtml(a.name)}" class="airline-cb accent-blue-600 rounded" />
                     <span class="truncate">${escapeHtml(a.name)}</span>
@@ -1350,19 +1471,21 @@
                   <span class="text-[11px] font-medium text-slate-500 tabular-nums shrink-0">${formatPrice(a.minFare, currency)}</span>
                 </label>
               `).join('')}
+              ${mobileSheetDone}
             </div>
           </div>
 
           <!-- Price slider pill -->
           <div class="filter-popover-wrap relative">
-            <button type="button" data-pill="price" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+            <button type="button" data-pill="price" class="filter-pill h-9 sm:h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
               <span class="pill-label">Price</span>
               <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
             </button>
-            <div data-panel="price" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 rounded-2xl bg-white border border-slate-200 shadow-lg p-4 space-y-3">
+            <div data-panel="price" class="${sheetBaseLeft} sm:w-64 sm:p-4 space-y-3">
+              ${mobileSheetHandle}
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Max Price</span>
-                <button type="button" class="clear-price-btn text-[11px] font-semibold text-blue-600 hover:underline">Any</button>
+                <button type="button" class="clear-price-btn text-[11px] font-semibold text-blue-600 hover:underline px-1.5 py-0.5">Any</button>
               </div>
               <div class="price-readout text-base font-bold text-slate-900 tabular-nums">All prices</div>
               <input
@@ -1378,22 +1501,24 @@
                 <span>${formatPrice(minPrice, currency)}</span>
                 <span>${formatPrice(maxPrice, currency)}</span>
               </div>
+              ${mobileSheetDone}
             </div>
           </div>
 
           <!-- Times pill (covers all 24h including Night / Early AM 12a–5a) -->
           <div class="filter-popover-wrap relative">
-            <button type="button" data-pill="times" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+            <button type="button" data-pill="times" class="filter-pill h-9 sm:h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
               <span class="pill-label">Times</span>
               <svg class="w-3.5 h-3.5 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
             </button>
-            <div data-panel="times" class="filter-popover-panel hidden absolute left-0 top-full mt-1.5 z-30 w-64 rounded-2xl bg-white border border-slate-200 shadow-lg p-3 space-y-1">
+            <div data-panel="times" class="${sheetBaseLeft} sm:w-64 space-y-1">
+              ${mobileSheetHandle}
               <div class="flex items-center justify-between px-2 pb-1">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departure Time</span>
-                <button type="button" class="clear-times-btn text-[11px] font-semibold text-blue-600 hover:underline">Any</button>
+                <button type="button" class="clear-times-btn text-[11px] font-semibold text-blue-600 hover:underline px-1.5 py-0.5">Any</button>
               </div>
               ${TIME_BUCKETS.map((b) => `
-                <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+                <label class="flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
                   <span class="inline-flex items-center gap-2 text-slate-700">
                     <input type="checkbox" value="${b.key}" class="time-cb accent-blue-600 rounded" />
                     <span>
@@ -1404,10 +1529,11 @@
                   <span class="text-[11px] text-slate-400 tabular-nums">${bucketCounts[b.key]}</span>
                 </label>
               `).join('')}
+              ${mobileSheetDone}
             </div>
           </div>
 
-          <button type="button" class="inline-reset-btn hidden px-2.5 py-1 rounded-full text-blue-600 hover:bg-blue-50 font-semibold transition">
+          <button type="button" class="inline-reset-btn hidden h-9 sm:h-8 px-2.5 rounded-full text-blue-600 hover:bg-blue-50 font-semibold transition">
             Reset
           </button>
 
@@ -1415,13 +1541,15 @@
           <div class="ml-auto flex items-center gap-2">
             <span class="inline-count-badge text-[11px] font-medium text-slate-500 tabular-nums">${allFlights.length} ${allFlights.length === 1 ? 'flight' : 'flights'}</span>
             <div class="filter-popover-wrap relative">
-              <button type="button" data-pill="sort" class="filter-pill h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
+              <button type="button" data-pill="sort" class="filter-pill h-9 sm:h-8 px-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:border-slate-300 hover:bg-slate-50 shadow-2xs transition inline-flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7h18M6 12h12M10 17h4" /></svg>
                 <span class="pill-label">Sort: ${SORT_OPTIONS.find(o => o.key === defaultSort)?.label || 'Best Price'}</span>
               </button>
-              <div data-panel="sort" class="filter-popover-panel hidden absolute right-0 top-full mt-1.5 z-30 w-48 rounded-2xl bg-white border border-slate-200 shadow-lg p-2 space-y-0.5">
+              <div data-panel="sort" class="${sheetBaseRight} sm:w-48 space-y-0.5">
+                ${mobileSheetHandle}
+                <div class="sm:hidden text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-2.5 pb-1">Sort Flights</div>
                 ${SORT_OPTIONS.map((o) => `
-                  <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-slate-700">
+                  <label class="flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-slate-700">
                     <input type="radio" name="${uid}-sort" value="${o.key}" ${o.key === defaultSort ? 'checked' : ''} class="accent-blue-600" />
                     <span>${o.label}</span>
                   </label>
@@ -1559,6 +1687,9 @@
           const willOpen = panel.classList.contains('hidden');
           closeAllFilterPopovers(panel);
           panel.classList.toggle('hidden', !willOpen);
+          if (filterSheetBackdrop) {
+            filterSheetBackdrop.classList.toggle('hidden', !willOpen);
+          }
         });
       });
 
@@ -1870,6 +2001,10 @@
         </div>
       `;
       renderTripHistory();
+      if (window.innerWidth < 1024 && tripsOpen) {
+        tripsOpen = false;
+        syncTripsSidebar();
+      }
       chatInput.focus();
     }
 
@@ -1912,7 +2047,8 @@
               type="button"
               data-delete-session="${escapeHtml(item.session_id)}"
               title="Delete trip"
-              class="delete-trip-btn opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
+              aria-label="Delete trip"
+              class="delete-trip-btn opacity-70 lg:opacity-0 lg:group-hover:opacity-100 p-2 -mr-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
             >
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -1973,6 +2109,10 @@
         }
 
         renderTripHistory();
+        if (window.innerWidth < 1024 && tripsOpen) {
+          tripsOpen = false;
+          syncTripsSidebar();
+        }
         chatScroll.scrollTop = chatScroll.scrollHeight;
       } catch (_) {}
     }
@@ -2082,12 +2222,16 @@
       .then((r) => r.json())
       .then((info) => {
         if (info.mock_mode) {
-          modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> MOCK FLIGHTS`;
+          const mockHtml = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> MOCK FLIGHTS`;
+          modeBadge.innerHTML = mockHtml;
+          if (traceModeBadge) traceModeBadge.innerHTML = mockHtml;
         } else {
-          modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
+          const liveHtml = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> LIVE FLIGHTS`;
+          modeBadge.innerHTML = liveHtml;
+          if (traceModeBadge) traceModeBadge.innerHTML = liveHtml;
         }
         if (info.vip_active) {
-          vipBadge.classList.remove('hidden');
+          vipBadge.classList.add('sm:inline-flex');
         }
         const check = info.llm_check || {};
         if (info.llm_mode === 'offline_demo') {
